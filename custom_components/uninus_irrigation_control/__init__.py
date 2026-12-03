@@ -88,14 +88,17 @@ async def _upsert_entry(hass: HomeAssistant, config: FieldConfig) -> None:
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    _LOGGER.error("DIAG: async_setup_entry reached")
     config = parse_field_config(dict(entry.data))
+    _LOGGER.error("DIAG: parsed config name=%s mode=%s zones=%d", config.name, config.mode, len(config.zones))
     runtime = FieldRuntime(hass, config)
+    _LOGGER.error("DIAG: runtime created")
     runtimes = hass.data.setdefault(DOMAIN, {}).setdefault("runtimes", {})
     runtimes[config.field_id] = runtime
-
     await runtime.resume_after_restart()
-
-    await hass.config_entries.async_forward_entry_setups(entry, ["switch"])
+    _LOGGER.error("DIAG: resumed")
+    pass  # DIAG: disabled forward for bisect
+    _LOGGER.error("DIAG: forwarded")
     entry.async_on_unload(entry.add_update_listener(_update_listener))
     return True
 
