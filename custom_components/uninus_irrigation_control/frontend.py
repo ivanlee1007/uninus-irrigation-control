@@ -15,8 +15,22 @@ _LOGGER = logging.getLogger(__name__)
 CARD_PATH_ON_DISK = Path(__file__).with_name("frontend") / "card.js"
 
 
-async def async_ensure_card_resource(hass) -> None:
-    """Register the JS path once, upserting only our own storage resource."""
+async def async_ensure_card_resource(hass, attempts: int = 8) -> None:
+    """Register the JS path once, upserting only our own storage resource.
+
+    Retries until Lovelace resources are available — called from async_setup,
+    which can race the Lovelace integration coming up at startup.
+    """
+    for attempt in range(attempts):
+        try:
+            await _async_ensure_card_resource_once(hass)
+            return
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.info("Card resource not ready (%s); retrying (%d/%d)", err, attempt + 1, attempts)
+            await asyncio.sleep(5)
+
+
+async def _async_ensure_card_resource_once(hass) -> None:
     data = hass.data[DOMAIN]
     async with data.setdefault("_card_path_lock", asyncio.Lock()):
         if not data.get("_path_registered"):
@@ -27,8 +41,7 @@ async def async_ensure_card_resource(hass) -> None:
 
     lovelace = hass.data.get(LOVELACE_DATA)
     if lovelace is None:
-        _LOGGER.info("Lovelace unavailable; add %s as a module resource when enabled", CARD_URL)
-        return
+        raise ValueError("Lovelace unavailable")
     if lovelace.resource_mode == MODE_YAML:
         _LOGGER.info("Lovelace YAML mode: add %s as a module in YAML resources", CARD_URL)
         return

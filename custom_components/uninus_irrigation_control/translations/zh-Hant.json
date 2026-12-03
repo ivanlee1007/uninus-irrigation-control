@@ -27,5 +27,18 @@
         }
       }
     }
+  },
+  "config": {
+    "flow_title": "UNiNUS Irrigation Control",
+    "step": {
+      "user": {
+        "title": "新增場域",
+        "description": "輸入此場域的名稱。卡片會填寫其他設定。",
+        "data": {
+          "name": "場域名稱"
+        }
+      }
+    },
+    "abort": {}
   }
 }

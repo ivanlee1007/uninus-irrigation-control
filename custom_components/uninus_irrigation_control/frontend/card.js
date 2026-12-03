@@ -28,7 +28,7 @@
   class UninusIrrigationCard extends HTMLElement {
     static getStubConfig() {
       return {
-        field_id: "field-" + Math.random().toString(36).slice(2, 10),
+        field_id: "",
         name: "第一場育苗區",
         mode: "independent",
         shared_interval: 3600,
@@ -40,6 +40,12 @@
     static getConfigForm() {
       return {
         schema: [
+          {
+            name: "field_id",
+            label: "場域 ID（field_id）",
+            selector: { text: {} },
+            computeHelper: () => "請從 Settings → 裝置與服務 → UNiNUS Irrigation Control 建立的場域複製 field_id。",
+          },
           { name: "name", label: "場域名稱", selector: { text: {} }, default: "第一場育苗區" },
           {
             name: "mode", label: "模式",
@@ -71,8 +77,6 @@
 
     setConfig(config) {
       if (!config || typeof config !== "object") throw new Error("Card requires a config object");
-      // Ensure stable field_id for persistence; mutate the config the user edits.
-      if (!config.field_id) config.field_id = "field-" + Math.random().toString(36).slice(2, 10);
       this.config = config;
       this._lastSynced = null;
       this.render();
@@ -87,6 +91,7 @@
     }
 
     _syncPayload() {
+      if (!this.config.field_id) return null;
       return {
         field_id: this.config.field_id,
         name: this.config.name || "第一場育苗區",
@@ -99,6 +104,10 @@
 
     _syncField() {
       const payload = this._syncPayload();
+      if (!payload) {
+        this._lastSynced = null;
+        return;
+      }
       const key = JSON.stringify(payload);
       if (key === this._lastSynced) return;
       this._lastSynced = key;
@@ -117,6 +126,7 @@
       const mode = config.mode === "linked" ? "linked" : "independent";
       const modeLabel = mode === "linked" ? "連動模式" : "獨立模式";
       const modeMode = mode === "linked" ? "依序澆灌" : "各區獨立";
+      const missingFieldId = !config.field_id;
 
       const style = document.createElement("style");
       style.textContent = STYLES; // static, fixed content
@@ -136,7 +146,7 @@
       meta.className = "hero-meta";
       const live = document.createElement("span");
       live.className = "pill live";
-      live.textContent = "後端已啟動 — 區域待接入";
+      live.textContent = missingFieldId ? "未設定 field_id" : "後端已啟動 — 區域待接入";
       const modePill = document.createElement("span");
       modePill.className = "pill";
       modePill.textContent = modeMode;
@@ -150,12 +160,16 @@
       body.className = "body";
       const placeholder = document.createElement("div");
       placeholder.className = "placeholder";
-      placeholder.textContent = "區域設定／順序編排請透過下一版的自訂編輯器（drag reorder）；目前卡片僅顯示場域名稱與模式的設定。不要手動修改 zones，除非知道自己在做什麼。";
+      if (missingFieldId) {
+        placeholder.textContent = "請先在場域 ID 欄填入 field_id。可在場域建立後，在 Settings → 裝置與服務 → UNiNUS Irrigation Control 中找到該場域並複製 field_id。";
+      } else {
+        placeholder.textContent = "區域設定／順序編排請透過下一版的自訂編輯器（drag reorder）；目前卡片僅顯示場域名稱與模式的設定。";
+      }
       body.appendChild(placeholder);
 
       const note = document.createElement("div");
       note.className = "note";
-      note.textContent = "設定由 HA 原生面板設定頁完成 · UNiNUS Irrigation Card · 0.2.0";
+      note.textContent = "設定由 HA 原生面板設定頁完成 · UNiNUS Irrigation Card · 0.3.0";
 
       card.appendChild(hero);
       card.appendChild(body);

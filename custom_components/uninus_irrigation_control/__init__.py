@@ -28,6 +28,8 @@ CONFIG_SCHEMA = config_entry_only_config_schema(DOMAIN)
 async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     hass.data[DOMAIN] = {"runtimes": {}}
 
+    hass.async_create_task(async_ensure_card_resource(hass))
+
     @callback
     def _on_started(_event):
         hass.async_create_task(async_ensure_card_resource(hass))

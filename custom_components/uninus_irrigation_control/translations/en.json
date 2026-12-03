@@ -27,5 +27,18 @@
         }
       }
     }
+  },
+  "config": {
+    "flow_title": "UNiNUS Irrigation Control",
+    "step": {
+      "user": {
+        "title": "Add a field",
+        "description": "Enter the name for this irrigation field. The card fills in the rest.",
+        "data": {
+          "name": "Field name"
+        }
+      }
+    },
+    "abort": {}
   }
 }
