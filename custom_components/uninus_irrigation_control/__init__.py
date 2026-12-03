@@ -39,11 +39,15 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     async def _sync_field(call):
         payload = dict(call.data)
         _LOGGER.debug("sync_field: %s", payload)
+        from homeassistant.exceptions import HomeAssistantError
         try:
             config = parse_field_config(payload)
-        except ZoneDefinitionError as err:
-            raise probatio.Invalid(str(err)) from err
-        await _upsert_entry(hass, config)
+            await _upsert_entry(hass, config)
+        except probatio.Invalid:
+            raise
+        except Exception as err:
+            _LOGGER.exception("sync_field failed")
+            raise HomeAssistantError(f"sync_field failed: {err}") from err
 
     hass.services.async_register(
         DOMAIN,
