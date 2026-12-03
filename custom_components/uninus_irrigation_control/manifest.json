@@ -1,0 +1,17 @@
+{
+  "domain": "uninus_irrigation_control",
+  "name": "UNiNUS Irrigation Control",
+  "version": "0.1.0",
+  "documentation": "https://github.com/ivanlee1007/uninus-irrigation-control",
+  "codeowners": [
+    "@ivanlee1007"
+  ],
+  "issue_tracker": "https://github.com/ivanlee1007/uninus-irrigation-control/issues",
+  "dependencies": [
+    "http",
+    "frontend",
+    "lovelace",
+    "websocket_api"
+  ],
+  "iot_class": "local_polling"
+}

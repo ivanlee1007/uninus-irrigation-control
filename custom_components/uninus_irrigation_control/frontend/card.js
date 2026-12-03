@@ -1,0 +1,130 @@
+/*
+ * UNiNUS Irrigation Card — skeleton.
+ *
+ * Renders a single-field status card. The cadence and zone definitions come
+ * from the UNiNUS Irrigation Control integration; until the integration backend
+ * is wired up, the card renders a demo placeholder (clearly labelled as such).
+ */
+(function () {
+  "use strict";
+
+  const TAG = "uninus-irrigation-card";
+
+  const STYLES = `
+    :host { display: block; }
+    .card { font-family: "PingFang TC","Microsoft JhengHei","Segoe UI",sans-serif; background:#ffffff; border-radius:26px; overflow:hidden; box-shadow:0 10px 34px rgba(11,58,92,.14), 0 2px 8px rgba(11,58,92,.08); color:#14283a; }
+    .hero { background:linear-gradient(135deg,#0288d1 0%,#00acc1 55%,#26a69a 100%); color:#fff; padding:20px 22px; position:relative; overflow:hidden; }
+    .hero::after { content:""; position:absolute; right:-46px; top:-46px; width:150px; height:150px; border-radius:50%; background:rgba(255,255,255,.14); }
+    .hero-kicker { font-size:10.5px; font-weight:700; letter-spacing:2.5px; opacity:.92; text-transform:uppercase; position:relative; z-index:1; }
+    .hero-title { font-size:26px; font-weight:800; margin-top:4px; position:relative; z-index:1; }
+    .hero-meta { display:flex; gap:8px; margin-top:10px; position:relative; z-index:1; flex-wrap:wrap; }
+    .pill { background:rgba(255,255,255,.22); border:1px solid rgba(255,255,255,.38); border-radius:999px; padding:4px 11px; font-size:11.5px; font-weight:700; }
+    .pill.live { background:#fff; color:#01579b; border-color:#fff; }
+    .body { padding:14px; }
+    .placeholder { padding:10px 8px 6px; text-align:center; color:#6a7f92; font-size:12px; line-height:1.7; }
+    .note { text-align:center; color:#93a5b4; font-size:10.5px; padding:0 14px 14px; line-height:1.6; }
+  `;
+
+  class UninusIrrigationCard extends HTMLElement {
+    static getStubConfig() {
+      return { name: "第一場育苗區", mode: "independent" };
+    }
+
+    static getConfigForm() {
+      return {
+        schema: [
+          { name: "name", label: "場域名稱", selector: { text: {} }, default: "第一場育苗區" },
+          {
+            name: "mode", label: "模式",
+            selector: {
+              select: {
+                options: [
+                  { value: "independent", label: "獨立模式" },
+                  { value: "linked", label: "連動模式" },
+                ],
+              },
+            },
+            default: "independent",
+          },
+        ],
+      };
+    }
+
+    setConfig(config) {
+      if (!config || typeof config !== "object") throw new Error("Card requires a config object");
+      this.config = config;
+      this.render();
+    }
+
+    set hass(hass) {
+      this._hass = hass;
+      if (this.config) this.render();
+    }
+
+    render() {
+      const config = this.config;
+      if (!config) return;
+      const name = String(config.name || "第一場育苗區");
+      const mode = config.mode === "linked" ? "linked" : "independent";
+      const modeLabel = mode === "linked" ? "連動模式" : "獨立模式";
+      const modeMode = mode === "linked" ? "依序澆灌" : "各區獨立";
+
+      const style = document.createElement("style");
+      style.textContent = STYLES; // static, fixed content
+
+      const card = document.createElement("div");
+      card.className = "card";
+
+      const hero = document.createElement("div");
+      hero.className = "hero";
+      const kicker = document.createElement("div");
+      kicker.className = "hero-kicker";
+      kicker.textContent = modeLabel;
+      const title = document.createElement("div");
+      title.className = "hero-title";
+      title.textContent = name;
+      const meta = document.createElement("div");
+      meta.className = "hero-meta";
+      const live = document.createElement("span");
+      live.className = "pill live";
+      live.textContent = "Skeleton — backend 待整合";
+      const modePill = document.createElement("span");
+      modePill.className = "pill";
+      modePill.textContent = modeMode;
+      meta.appendChild(live);
+      meta.appendChild(modePill);
+      hero.appendChild(kicker);
+      hero.appendChild(title);
+      hero.appendChild(meta);
+
+      const body = document.createElement("div");
+      body.className = "body";
+      const placeholder = document.createElement("div");
+      placeholder.className = "placeholder";
+      placeholder.textContent = "卡片骨架：區域狀態、倒數、電磁閥/馬達徽章、開關 dip 與連動順序在後續開發中接上實際狀態。目前可用 HA 原生面板設定頁（卡片編輯模式）編輯卡片名稱與模式。";
+      body.appendChild(placeholder);
+
+      const note = document.createElement("div");
+      note.className = "note";
+      note.textContent = "設定由 HA 原生面板設定頁完成 · UNiNUS Irrigation Card · 0.1.0";
+
+      card.appendChild(hero);
+      card.appendChild(body);
+      card.appendChild(note);
+
+      this.replaceChildren(style, card);
+    }
+  }
+
+  if (!customElements.get(TAG)) customElements.define(TAG, UninusIrrigationCard);
+
+  window.customCards = window.customCards || [];
+  if (!window.customCards.some((c) => c.type === "uninus-irrigation-card")) {
+    window.customCards.push({
+      type: "uninus-irrigation-card",
+      name: "UNiNUS Irrigation",
+      description: "顯示灑水場域狀態：獨立/連動，區域間隔/持續計時，依 HA 原生卡片編輯模式提供設定。",
+      preview: false,
+    });
+  }
+})();
