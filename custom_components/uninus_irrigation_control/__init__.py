@@ -13,6 +13,7 @@ import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.config_validation import config_entry_only_config_schema
 
 from .const import DOMAIN
 from .frontend import async_ensure_card_resource
@@ -20,6 +21,8 @@ from .field_runtime import FieldRuntime
 from .zone import FieldConfig, ZoneDefinitionError, parse_field_config
 
 _LOGGER = logging.getLogger(__name__)
+
+CONFIG_SCHEMA = config_entry_only_config_schema(DOMAIN)
 
 
 async def async_setup(hass: HomeAssistant, config: dict) -> bool:
