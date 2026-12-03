@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 
+import probatio
 import voluptuous as vol
 
 from homeassistant.config_entries import ConfigEntry
@@ -42,7 +43,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         try:
             config = parse_field_config(payload)
         except ZoneDefinitionError as err:
-            raise vol.Invalid(str(err)) from err
+            raise probatio.Invalid(str(err)) from err
         await _upsert_entry(hass, config)
 
     hass.services.async_register(
@@ -79,7 +80,7 @@ async def _upsert_entry(hass: HomeAssistant, config: FieldConfig) -> None:
     data = config.as_dict()
 
     if existing is None:
-        raise vol.Invalid(
+        raise probatio.Invalid(
             f"找不到 id 為 {config.field_id} 的場域；請先在「設定 → 裝置與服務 → "
             "UNiNUS Irrigation Control」建立場域，再將 field_id 複製到卡片。"
         )
