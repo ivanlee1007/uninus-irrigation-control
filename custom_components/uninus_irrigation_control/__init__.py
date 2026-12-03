@@ -64,7 +64,12 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
 
 
 async def _upsert_entry(hass: HomeAssistant, config: FieldConfig) -> None:
-    """Create or reload the config entry for this field's card config."""
+    """Update the existing config entry for this field's card config.
+
+    Entries are created through the config flow (Settings → Integrations →
+    UNiNUS Irrigation Control → add). The card syncs zones/timing into an
+    already-existing entry.
+    """
     existing = None
     for entry in hass.config_entries.async_entries(DOMAIN):
         if entry.unique_id == config.field_id:
@@ -74,11 +79,10 @@ async def _upsert_entry(hass: HomeAssistant, config: FieldConfig) -> None:
     data = config.as_dict()
 
     if existing is None:
-        entry = hass.config_entries.async_create_entry(
-            DOMAIN, title=config.name, data=data, unique_id=config.field_id
+        raise vol.Invalid(
+            f"找不到 id 為 {config.field_id} 的場域；請先在「設定 → 裝置與服務 → "
+            "UNiNUS Irrigation Control」建立場域，再將 field_id 複製到卡片。"
         )
-        await hass.config_entries.async_setup(entry.entry_id)
-        return
 
     if dict(existing.data) == data:
         return  # identical config — no reload needed

@@ -31,7 +31,8 @@ class UninusIrrigationControlConfigFlow(ConfigFlow, domain=DOMAIN):
                 "shared_interval": 3600,
                 "shared_duration": 90,
             }
+            await self.async_set_unique_id(field_id)
             return self.async_create_entry(title=name, data=data)
 
-        schema = vol.Schema({vol.Required("name"): str})
+        schema = vol.Schema({vol.Required("name", default="第一場育苗區"): str})
         return self.async_show_form(step_id="user", data_schema=schema)
