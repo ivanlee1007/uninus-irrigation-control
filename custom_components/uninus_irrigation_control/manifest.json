@@ -8,11 +8,7 @@
     "@ivanlee1007"
   ],
   "config_flow": true,
-  "dependencies": [
-    "http",
-    "lovelace",
-    "websocket_api"
-  ],
+  "dependencies": [],
   "documentation": "https://github.com/ivanlee1007/uninus-irrigation-control",
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/ivanlee1007/uninus-irrigation-control/issues",
