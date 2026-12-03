@@ -1,20 +1,20 @@
 {
   "domain": "uninus_irrigation_control",
   "name": "UNiNUS Irrigation Control",
+  "categories": [
+    "garden_plants"
+  ],
   "codeowners": [
     "@ivanlee1007"
   ],
-  "documentation": "https://github.com/ivanlee1007/uninus-irrigation-control",
-  "iot_class": "local_push",
-  "issue_tracker": "https://github.com/ivanlee1007/uninus-irrigation-control/issues",
   "dependencies": [
     "http",
     "frontend",
     "lovelace",
     "websocket_api"
   ],
-  "version": "0.2.0",
-  "categories": [
-    "garden_plants"
-  ]
+  "documentation": "https://github.com/ivanlee1007/uninus-irrigation-control",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/ivanlee1007/uninus-irrigation-control/issues",
+  "version": "0.2.0"
 }
