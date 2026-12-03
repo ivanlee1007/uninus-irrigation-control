@@ -9,7 +9,6 @@ from __future__ import annotations
 import logging
 
 import probatio
-import voluptuous as vol
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
@@ -50,14 +49,14 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         DOMAIN,
         "sync_field",
         _sync_field,
-        schema=vol.Schema(
+        schema=probatio.Schema(
             {
-                vol.Required("field_id"): str,
-                vol.Required("name"): str,
-                vol.Required("mode"): vol.In(("independent", "linked")),
-                vol.Required("zones"): list,
-                vol.Optional("shared_interval"): int,
-                vol.Optional("shared_duration"): int,
+                probatio.Required("field_id"): str,
+                probatio.Required("name"): str,
+                probatio.Required("mode"): probatio.In(("independent", "linked")),
+                probatio.Required("zones"): list,
+                probatio.Optional("shared_interval"): int,
+                probatio.Optional("shared_duration"): int,
             }
         ),
     )
