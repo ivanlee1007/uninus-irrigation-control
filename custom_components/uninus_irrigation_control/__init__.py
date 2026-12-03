@@ -26,8 +26,40 @@ CONFIG_SCHEMA = config_entry_only_config_schema(DOMAIN)
 
 
 async def async_setup(hass: HomeAssistant, config: dict) -> bool:
-    _LOGGER.error("DIAG: async_setup reached")
     hass.data[DOMAIN] = {"runtimes": {}}
+
+    hass.async_create_task(async_ensure_card_resource(hass))
+
+    @callback
+    def _on_started(_event):
+        hass.async_create_task(async_ensure_card_resource(hass))
+
+    hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, _on_started)
+
+    async def _sync_field(call):
+        payload = dict(call.data)
+        _LOGGER.debug("sync_field: %s", payload)
+        try:
+            config = parse_field_config(payload)
+        except ZoneDefinitionError as err:
+            raise vol.Invalid(str(err)) from err
+        await _upsert_entry(hass, config)
+
+    hass.services.async_register(
+        DOMAIN,
+        "sync_field",
+        _sync_field,
+        schema=vol.Schema(
+            {
+                vol.Required("field_id"): str,
+                vol.Required("name"): str,
+                vol.Required("mode"): vol.In(("independent", "linked")),
+                vol.Required("zones"): list,
+                vol.Optional("shared_interval"): int,
+                vol.Optional("shared_duration"): int,
+            }
+        ),
+    )
     return True
 
 
@@ -55,9 +87,16 @@ async def _upsert_entry(hass: HomeAssistant, config: FieldConfig) -> None:
     await hass.config_entries.async_reload(existing.entry_id)
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    _LOGGER.error("DIAG: async_setup_entry reached")
-    return True
+async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    config = parse_field_config(dict(entry.data))
+    runtime = FieldRuntime(hass, config)
+    runtimes = hass.data.setdefault(DOMAIN, {}).setdefault("runtimes", {})
+    runtimes[config.field_id] = runtime
+
+    await runtime.resume_after_restart()
+
+    await hass.config_entries.async_forward_entry_setups(entry, ["switch"])
+    entry.async_on_unload(entry.add_update_listener(_update_listener))
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
