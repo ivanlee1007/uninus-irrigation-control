@@ -21,9 +21,17 @@ class UninusIrrigationControlConfigFlow(ConfigFlow, domain=DOMAIN):
 
     async def async_step_user(self, user_input=None) -> ConfigFlowResult:
         if user_input is not None:
-            # DIAG bisect: no create — just re-show the form
-            schema = vol.Schema({vol.Required("name", default="第一場育苗區"): str})
-            return self.async_show_form(step_id="user", data_schema=schema)
+            name = str(user_input.get("name") or "第一場育苗區").strip() or "第一場育苗區"
+            field_id = f"field-{uuid.uuid4().hex[:12]}"
+            data = {
+                "field_id": field_id,
+                "name": name,
+                "mode": "independent",
+                "zones": [],
+                "shared_interval": 3600,
+                "shared_duration": 90,
+            }
+            return self.async_create_entry(title=name, data=data)
 
         schema = vol.Schema({vol.Required("name", default="第一場育苗區"): str})
         return self.async_show_form(step_id="user", data_schema=schema)
