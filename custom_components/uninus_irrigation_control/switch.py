@@ -19,12 +19,13 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
     config = parse_field_config(dict(entry.data))
-    runtime = hass.data[DOMAIN]["runtimes"].get(config.field_id)
+    runtimes = hass.data.setdefault(DOMAIN, {}).setdefault("runtimes", {})
+    runtime = runtimes.get(config.field_id)
     if runtime is None:
         # Runtime missing — register it (should not happen after _setup).
         from .field_runtime import FieldRuntime
         runtime = FieldRuntime(hass, config)
-        hass.data[DOMAIN]["runtimes"][config.field_id] = runtime
+        runtimes[config.field_id] = runtime
 
     entities: list[SwitchEntity] = []
     if config.mode == "linked":

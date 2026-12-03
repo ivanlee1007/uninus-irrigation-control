@@ -31,7 +31,7 @@ async def async_ensure_card_resource(hass, attempts: int = 8) -> None:
 
 
 async def _async_ensure_card_resource_once(hass) -> None:
-    data = hass.data[DOMAIN]
+    data = hass.data.setdefault(DOMAIN, {})
     async with data.setdefault("_card_path_lock", asyncio.Lock()):
         if not data.get("_path_registered"):
             await hass.http.async_register_static_paths([

@@ -169,7 +169,7 @@
 
       const note = document.createElement("div");
       note.className = "note";
-      note.textContent = "設定由 HA 原生面板設定頁完成 · UNiNUS Irrigation Card · 0.3.0";
+      note.textContent = "設定由 HA 原生面板設定頁完成 · UNiNUS Irrigation Card · 0.3.1";
 
       card.appendChild(hero);
       card.appendChild(body);

@@ -90,7 +90,8 @@ async def _upsert_entry(hass: HomeAssistant, config: FieldConfig) -> None:
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     config = parse_field_config(dict(entry.data))
     runtime = FieldRuntime(hass, config)
-    hass.data[DOMAIN]["runtimes"][config.field_id] = runtime
+    runtimes = hass.data.setdefault(DOMAIN, {}).setdefault("runtimes", {})
+    runtimes[config.field_id] = runtime
 
     await runtime.resume_after_restart()
 
@@ -100,7 +101,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    runtime = hass.data[DOMAIN]["runtimes"].pop(_field_id_from_entry(entry), None)
+    runtime = hass.data.get(DOMAIN, {}).get("runtimes", {}).pop(_field_id_from_entry(entry), None)
     if runtime is not None:
         await runtime.shutdown()
 

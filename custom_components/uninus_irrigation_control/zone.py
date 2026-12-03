@@ -126,9 +126,9 @@ def parse_field_config(raw: Any) -> FieldConfig:
     if mode not in VALID_MODES:
         raise ZoneDefinitionError(f"模式錯誤：{mode!r}")
 
-    zones_raw = raw.get("zones")
-    if not isinstance(zones_raw, list) or not zones_raw:
-        raise ZoneDefinitionError("缺少區域設定")
+    zones_raw = raw.get("zones") or []
+    if not isinstance(zones_raw, list):
+        raise ZoneDefinitionError("區域設定必須是列表")
 
     zones = tuple(_parse_zone(z, i) for i, z in enumerate(zones_raw))
 
