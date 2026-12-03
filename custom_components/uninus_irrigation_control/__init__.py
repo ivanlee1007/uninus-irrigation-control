@@ -19,6 +19,7 @@ from .const import DOMAIN
 from .frontend import async_ensure_card_resource
 from .field_runtime import FieldRuntime
 from .zone import FieldConfig, ZoneDefinitionError, parse_field_config
+from .websocket import async_register_commands
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -27,6 +28,8 @@ CONFIG_SCHEMA = config_entry_only_config_schema(DOMAIN)
 
 async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     hass.data[DOMAIN] = {"runtimes": {}}
+
+    async_register_commands(hass)
 
     hass.async_create_task(async_ensure_card_resource(hass))
 
