@@ -1,0 +1,31 @@
+{
+  "services": {
+    "sync_field": {
+      "name": "同步場域",
+      "description": "發布卡片的場域/區設定到本整合",
+      "fields": {
+        "field_id": {
+          "name": "場域 ID",
+          "description": "卡片場域的穩定識別碼"
+        },
+        "name": {
+          "name": "場域名稱"
+        },
+        "mode": {
+          "name": "模式",
+          "description": "independent（獨立）或 linked（連動）"
+        },
+        "zones": {
+          "name": "區域",
+          "description": "區域清單（獨立模式每區計時；連動模式共用）"
+        },
+        "shared_interval": {
+          "name": "共用間隔時間（秒）"
+        },
+        "shared_duration": {
+          "name": "共用持續時間（秒）"
+        }
+      }
+    }
+  }
+}

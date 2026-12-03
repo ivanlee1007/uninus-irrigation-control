@@ -1,0 +1,40 @@
+sync_field:
+  name: "Sync field"
+  description: "Publish the card's field/zone configuration to this integration"
+  fields:
+    field_id:
+      name: "Field ID"
+      description: "Stable identifier of the card's field"
+      required: true
+      selector:
+        text:
+    name:
+      name: "Field name"
+      required: true
+      selector:
+        text:
+    mode:
+      name: "Mode"
+      required: true
+      selector:
+        select:
+          options:
+            - independent
+            - linked
+    zones:
+      name: "Zones"
+      description: "Zones in order (independent mode: per-zone timing; linked mode: shared)"
+      required: true
+      # zones is passed as a JSON list of zone objects
+    shared_interval:
+      name: "Shared interval (seconds)"
+      selector:
+        number:
+          min: 0
+          step: 1
+    shared_duration:
+      name: "Shared duration (seconds)"
+      selector:
+        number:
+          min: 0
+          step: 1

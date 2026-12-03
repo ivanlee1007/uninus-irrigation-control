@@ -1,0 +1,31 @@
+{
+  "services": {
+    "sync_field": {
+      "name": "Sync field",
+      "description": "Publish the card's field/zone configuration to this integration",
+      "fields": {
+        "field_id": {
+          "name": "Field ID",
+          "description": "Stable identifier of the card's field"
+        },
+        "name": {
+          "name": "Field name"
+        },
+        "mode": {
+          "name": "Mode",
+          "description": "independent or linked"
+        },
+        "zones": {
+          "name": "Zones",
+          "description": "Zones in order (independent mode per-zone timing; linked mode shared)"
+        },
+        "shared_interval": {
+          "name": "Shared interval (seconds)"
+        },
+        "shared_duration": {
+          "name": "Shared duration (seconds)"
+        }
+      }
+    }
+  }
+}
