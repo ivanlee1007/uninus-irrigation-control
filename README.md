@@ -14,21 +14,19 @@ Home Assistant 灑水控制系統 — 自動化 + Lovelace 卡片，適用於獨
 
 ```yaml
 type: custom:uninus-irrigation-card
-field_id: "field-abcd1234"   # 穩定 ID，由卡片自動產生
+entry_id: "01M8YCG4NAYX2Q9X6MSTS5AY2A"   # 條目 ID，見下方建立流程
 name: "第一場育苗區"
-mode: "independent"          # independent | linked
-zones:
-  - id: "zone-a"
-    name: "育苗區 A"
-    valve: "switch.relay_c1_ou4_ou04"
-    motor: "switch.relay_c1_ou5_ou05"  # 選填
-    interval: 3600              # 秒，獨立模式
-    duration: 90
-shared_interval: 3600           # 秒，連動模式共用
+mode: "independent"                  # independent | linked
+# zones 由條目管理（後續版本加入區域編輯器；目前 zones 可透過 sync_field service 設定）
+shared_interval: 3600                # 秒，連動模式共用
 shared_duration: 90
 ```
 
-`zones` 依陣列順序由前往後依序澆灌（連動模式）。場域設定即儲存即寫入 HA 的 per-entry runtime。
+`entry_id` 取自「設定 → 裝置與服務 → UNiNUS Irrigation Control → <場域> → 右上選單 → 複製條目 ID」。
+
+**建立場域流程**：設定 → 裝置與服務 → UNiNUS Irrigation Control →「增加條目」（會建立一個 per-field config entry 並啟用 runtime）。卡片會自動 sync 名稱 / 模式 / 共用時間至該條目；zones 由條目持久化管理。
+
+`zones` 依陣列順序由前往後依序澆灌（連動模式）。
 
 <!-- ha-marketplace:exclude-start -->
 
@@ -41,14 +39,22 @@ HACS / Marketplace 安裝後，HA 會自動註冊卡片 resource（`/uninus-irri
 ## 開發
 
 ```
-card YAML → uninus_irrigation_control.sync_field → per-field config entry → switch platform 建立 switch entities → runtime 狀態機
+card YAML → uninus_irrigation_control.sync_field (service) → entry update → switch platform 建立 switch entities → runtime 狀態機
+card → uninus_irrigation_control.get (websocket) → per-zone snapshot → 渲染中
 ```
 
-- `frontend/card.js`：自訂 Lovelace 卡（Playful 設計，設定由 HA 原生面板設定頁完成）
+- `frontend/card.js`：自訂 Lovelace 卡（Playful 設計；即時狀態由 websocket 查詢，zones 接 LocalStorage 持久化的 card config）
 - `frontend.py`：靜態檔案服務 + Lovelace resource 自動註冊
+- `websocket.py`：`uninus_irrigation_control/get` — 回傳一個場域的 runtime 快照（zones、phase、enabled、remaining）
 - `zone.py`：zone/field 設定解析與驗證
 - `field_runtime.py`：安全順序的狀態機，含 Store 持久化與重啟還原
-- `switch/uninus_irrigation_control.py`：依模式產生 per-zone / per-field SwitchEntity
+- `switch.py`：依模式產生 per-zone / per-field SwitchEntity
+
+## 已知限制
+
+- 場域設定（zones、interval、duration、motor 綁定）目前透過 `sync_field` service 寫入條目資料；卡片的 Zones 編輯器將在後續版本加入。
+- `sync_field` 的 REST API 在測試 HA 上回傳 500（websocket 路徑正常，frontend 使用 websocket）— REST 驗證為非主路徑。
+- `entry_id` 目前需手動在場域右上選單中複製（尚無原生選單下拉選擇器）。
 
 <!-- ha-marketplace:exclude-start -->
 
