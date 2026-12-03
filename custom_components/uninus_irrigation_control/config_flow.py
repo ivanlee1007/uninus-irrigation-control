@@ -33,5 +33,5 @@ class UninusIrrigationControlConfigFlow(ConfigFlow, domain=DOMAIN):
             }
             return self.async_create_entry(title=name, data=data)
 
-        schema = vol.Schema({vol.Required("name", default="第一場育苗區"): str})
+        schema = vol.Schema({vol.Required("name"): str})
         return self.async_show_form(step_id="user", data_schema=schema)
