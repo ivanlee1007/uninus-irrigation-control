@@ -41,8 +41,15 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         _LOGGER.debug("sync_field: %s", payload)
         from homeassistant.exceptions import HomeAssistantError
         try:
+            entry_id = payload.get("entry_id")
+            if not entry_id:
+                raise probatio.Invalid("entry_id 缺少")
+            entry = hass.config_entries.async_get_entry(entry_id)
+            if entry is None:
+                raise probatio.Invalid(f"找不到條目 {entry_id}；請先在「設定 → 裝置與服務 → UNiNUS Irrigation Control」建立場域，再將條目 ID 複製到卡片。")
+            payload = {**payload, "field_id": entry.data.get("field_id") or f"field-{entry.entry_id}"}
             config = parse_field_config(payload)
-            await _upsert_entry(hass, config)
+            await _upsert_entry(hass, entry, config)
         except probatio.Invalid:
             raise
         except Exception as err:
@@ -55,7 +62,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         _sync_field,
         schema=probatio.Schema(
             {
-                probatio.Required("field_id"): str,
+                probatio.Required("entry_id"): str,
                 probatio.Required("name"): str,
                 probatio.Required("mode"): probatio.In(("independent", "linked")),
                 probatio.Required("zones"): list,
@@ -67,32 +74,14 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     return True
 
 
-async def _upsert_entry(hass: HomeAssistant, config: FieldConfig) -> None:
-    """Update the existing config entry for this field's card config.
-
-    Entries are created through the config flow (Settings → Integrations →
-    UNiNUS Irrigation Control → add). The card syncs zones/timing into an
-    already-existing entry.
-    """
-    existing = None
-    for entry in hass.config_entries.async_entries(DOMAIN):
-        if entry.unique_id == config.field_id:
-            existing = entry
-            break
-
+async def _upsert_entry(hass: HomeAssistant, entry: ConfigEntry, config: FieldConfig) -> None:
+    """Update the given config entry's data and reload it."""
     data = config.as_dict()
-
-    if existing is None:
-        raise probatio.Invalid(
-            f"找不到 id 為 {config.field_id} 的場域；請先在「設定 → 裝置與服務 → "
-            "UNiNUS Irrigation Control」建立場域，再將 field_id 複製到卡片。"
-        )
-
-    if dict(existing.data) == data:
+    if dict(entry.data) == data:
         return  # identical config — no reload needed
 
-    hass.config_entries.async_update_entry(existing, data=data, title=config.name)
-    await hass.config_entries.async_reload(existing.entry_id)
+    hass.config_entries.async_update_entry(entry, data=data, title=config.name)
+    await hass.config_entries.async_reload(entry.entry_id)
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:

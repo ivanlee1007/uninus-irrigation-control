@@ -2,9 +2,9 @@ sync_field:
   name: "Sync field"
   description: "Publish the card's field/zone configuration to this integration"
   fields:
-    field_id:
-      name: "Field ID"
-      description: "Stable identifier of the card's field"
+    entry_id:
+      name: "條目 ID"
+      description: "Target config entry ID (copy from Settings → 裝置與服務 → UNiNUS Irrigation Control, entry menu → 複製條目 ID)"
       required: true
       selector:
         text:
