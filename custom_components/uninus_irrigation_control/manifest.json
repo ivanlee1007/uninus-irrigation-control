@@ -10,7 +10,6 @@
   "config_flow": true,
   "dependencies": [
     "http",
-    "frontend",
     "lovelace",
     "websocket_api"
   ],
