@@ -27,7 +27,14 @@
 
   class UninusIrrigationCard extends HTMLElement {
     static getStubConfig() {
-      return { name: "第一場育苗區", mode: "independent" };
+      return {
+        field_id: "field-" + Math.random().toString(36).slice(2, 10),
+        name: "第一場育苗區",
+        mode: "independent",
+        shared_interval: 3600,
+        shared_duration: 90,
+        zones: [],
+      };
     }
 
     static getConfigForm() {
@@ -46,19 +53,61 @@
             },
             default: "independent",
           },
+          {
+            name: "shared_interval", label: "共用間隔時間（秒）",
+            selector: { number: { min: 0, step: 60 } },
+            default: 3600,
+            visible: { mode: "linked" },
+          },
+          {
+            name: "shared_duration", label: "共用持續時間（秒）",
+            selector: { number: { min: 0, step: 10 } },
+            default: 90,
+            visible: { mode: "linked" },
+          },
         ],
       };
     }
 
     setConfig(config) {
       if (!config || typeof config !== "object") throw new Error("Card requires a config object");
+      // Ensure stable field_id for persistence; mutate the config the user edits.
+      if (!config.field_id) config.field_id = "field-" + Math.random().toString(36).slice(2, 10);
       this.config = config;
+      this._lastSynced = null;
       this.render();
     }
 
     set hass(hass) {
       this._hass = hass;
-      if (this.config) this.render();
+      if (this.config) {
+        this._syncField();
+        this.render();
+      }
+    }
+
+    _syncPayload() {
+      return {
+        field_id: this.config.field_id,
+        name: this.config.name || "第一場育苗區",
+        mode: this.config.mode === "linked" ? "linked" : "independent",
+        zones: Array.isArray(this.config.zones) ? this.config.zones : [],
+        shared_interval: Number(this.config.shared_interval) || 3600,
+        shared_duration: Number(this.config.shared_duration) || 90,
+      };
+    }
+
+    _syncField() {
+      const payload = this._syncPayload();
+      const key = JSON.stringify(payload);
+      if (key === this._lastSynced) return;
+      this._lastSynced = key;
+      if (!this._hass || !this._hass.callService) return;
+      const payloadCopy = JSON.parse(JSON.stringify(payload));
+      this._hass.callService("uninus_irrigation_control", "sync_field", payloadCopy)
+        .catch((err) => {
+          console.warn("[uninus-irrigation] sync_field failed:", err);
+        });
     }
 
     render() {
@@ -87,7 +136,7 @@
       meta.className = "hero-meta";
       const live = document.createElement("span");
       live.className = "pill live";
-      live.textContent = "Skeleton — backend 待整合";
+      live.textContent = "後端已啟動 — 區域待接入";
       const modePill = document.createElement("span");
       modePill.className = "pill";
       modePill.textContent = modeMode;
@@ -101,12 +150,12 @@
       body.className = "body";
       const placeholder = document.createElement("div");
       placeholder.className = "placeholder";
-      placeholder.textContent = "卡片骨架：區域狀態、倒數、電磁閥/馬達徽章、開關 dip 與連動順序在後續開發中接上實際狀態。目前可用 HA 原生面板設定頁（卡片編輯模式）編輯卡片名稱與模式。";
+      placeholder.textContent = "區域設定／順序編排請透過下一版的自訂編輯器（drag reorder）；目前卡片僅顯示場域名稱與模式的設定。不要手動修改 zones，除非知道自己在做什麼。";
       body.appendChild(placeholder);
 
       const note = document.createElement("div");
       note.className = "note";
-      note.textContent = "設定由 HA 原生面板設定頁完成 · UNiNUS Irrigation Card · 0.1.0";
+      note.textContent = "設定由 HA 原生面板設定頁完成 · UNiNUS Irrigation Card · 0.2.0";
 
       card.appendChild(hero);
       card.appendChild(body);

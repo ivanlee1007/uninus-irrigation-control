@@ -1,0 +1,150 @@
+"""Zone and field definitions for the UNiNUS Irrigation Control integration."""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from typing import Any
+
+VALID_MODES = ("independent", "linked")
+
+_ENTITY_ID_RE = re.compile(r"^[a-z0-9_]+\.[a-z0-9_]+$")
+
+
+class ZoneDefinitionError(ValueError):
+    """Raised when a zone definition is invalid."""
+
+
+@dataclass(frozen=True)
+class Zone:
+    """One irrigation zone (a single sprinkler head group)."""
+
+    id: str
+    name: str
+    valve: str
+    motor: str | None
+    interval: int  # seconds between cycles (independent mode)
+    duration: int  # seconds of watering per cycle (independent mode)
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "name": self.name,
+            "valve": self.valve,
+            "motor": self.motor,
+            "interval": self.interval,
+            "duration": self.duration,
+        }
+
+
+@dataclass(frozen=True)
+class FieldConfig:
+    """One field (場域): name, mode, ordered zones, shared timing (linked mode)."""
+
+    field_id: str
+    name: str
+    mode: str  # "independent" | "linked"
+    zones: tuple[Zone, ...]
+    shared_interval: int
+    shared_duration: int
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "field_id": self.field_id,
+            "name": self.name,
+            "mode": self.mode,
+            "zones": [z.as_dict() for z in self.zones],
+            "shared_interval": self.shared_interval,
+            "shared_duration": self.shared_duration,
+        }
+
+
+def _require_entity_id(value: Any, label: str) -> str:
+    entity_id = str(value or "").strip()
+    if not entity_id:
+        raise ZoneDefinitionError(f"{label} 未設定實體")
+    if not _ENTITY_ID_RE.match(entity_id):
+        raise ZoneDefinitionError(f"{label} 格式錯誤 ({entity_id!r})")
+    if not entity_id.startswith("switch."):
+        raise ZoneDefinitionError(f"{label} 必須是 switch 實體 ({entity_id!r})")
+    return entity_id
+
+
+def _require_non_negative_int(value: Any, label: str) -> int:
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        raise ZoneDefinitionError(f"{label} 必須是整數")
+    if number < 0:
+        raise ZoneDefinitionError(f"{label} 不能是負數")
+    return number
+
+
+def _parse_zone(raw: Any, index: int) -> Zone:
+    if not isinstance(raw, dict):
+        raise ZoneDefinitionError(f"第 {index + 1} 區：設定格式錯誤")
+
+    zone_id = str(raw.get("id") or "").strip()
+    if not zone_id:
+        raise ZoneDefinitionError(f"第 {index + 1} 區：缺少 id")
+
+    name = str(raw.get("name") or "").strip()
+    if not name:
+        raise ZoneDefinitionError(f"第 {index + 1} 區：缺少名稱")
+
+    valve = _require_entity_id(raw.get("valve"), f"第 {index + 1} 區電磁閥")
+
+    motor_raw = raw.get("motor")
+    motor = _require_entity_id(motor_raw, f"第 {index + 1} 區馬達") if motor_raw else None
+
+    interval = _require_non_negative_int(raw.get("interval"), f"第 {index + 1} 區間隔時間")
+    duration = _require_non_negative_int(raw.get("duration"), f"第 {index + 1} 區持續時間")
+
+    return Zone(
+        id=zone_id,
+        name=name,
+        valve=valve,
+        motor=motor,
+        interval=interval,
+        duration=duration,
+    )
+
+
+def parse_field_config(raw: Any) -> FieldConfig:
+    """Parse and validate the card config payload (the source of truth)."""
+    if not isinstance(raw, dict):
+        raise ZoneDefinitionError("設定必須是物件")
+
+    field_id = str(raw.get("field_id") or "").strip()
+    if not field_id:
+        raise ZoneDefinitionError("缺少 field_id")
+
+    name = str(raw.get("name") or "").strip()
+    if not name:
+        raise ZoneDefinitionError("缺少場域名稱")
+
+    mode = str(raw.get("mode") or "independent").strip()
+    if mode not in VALID_MODES:
+        raise ZoneDefinitionError(f"模式錯誤：{mode!r}")
+
+    zones_raw = raw.get("zones")
+    if not isinstance(zones_raw, list) or not zones_raw:
+        raise ZoneDefinitionError("缺少區域設定")
+
+    zones = tuple(_parse_zone(z, i) for i, z in enumerate(zones_raw))
+
+    # Stable IDs must not collide.
+    ids = [z.id for z in zones]
+    if len(set(ids)) != len(ids):
+        raise ZoneDefinitionError("區域 id 重複")
+
+    shared_interval = _require_non_negative_int(raw.get("shared_interval"), "共用間隔時間")
+    shared_duration = _require_non_negative_int(raw.get("shared_duration"), "共用持續時間")
+
+    return FieldConfig(
+        field_id=field_id,
+        name=name,
+        mode=mode,
+        zones=zones,
+        shared_interval=shared_interval,
+        shared_duration=shared_duration,
+    )
