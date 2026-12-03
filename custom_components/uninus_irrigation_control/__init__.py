@@ -56,15 +56,7 @@ async def _upsert_entry(hass: HomeAssistant, config: FieldConfig) -> None:
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    config = parse_field_config(dict(entry.data))
-    runtime = FieldRuntime(hass, config)
-    runtimes = hass.data.setdefault(DOMAIN, {}).setdefault("runtimes", {})
-    runtimes[config.field_id] = runtime
-
-    await runtime.resume_after_restart()
-
-    await hass.config_entries.async_forward_entry_setups(entry, ["switch"])
-    entry.async_on_unload(entry.add_update_listener(_update_listener))
+    _LOGGER.error("DIAG: async_setup_entry reached")
     return True
 
 
