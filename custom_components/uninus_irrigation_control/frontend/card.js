@@ -151,6 +151,8 @@
       this.config = next;
       this._lastSynced = null;
       this._lastError = false;
+      this._syncError = "";
+      this._lastSyncAttempt = 0;
       this._refresh();
     }
 
