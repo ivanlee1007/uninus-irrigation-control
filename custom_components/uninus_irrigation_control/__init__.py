@@ -17,7 +17,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.config_validation import config_entry_only_config_schema
 
 from .const import DOMAIN
-from .frontend import _RESOURCE_LOCK, _async_ensure_card_resource_once, _async_remove_card_resource_locked, async_ensure_card_resource, clear_card_resource_removed, mark_card_resource_removed
+from .frontend import _RESOURCE_LOCK, _async_ensure_card_resource_once, _async_remove_card_resource_locked, async_ensure_card_path, async_ensure_card_resource, clear_card_resource_removed, mark_card_resource_removed
 from .field_runtime import FieldRuntime
 from .zone import FieldConfig, ZoneDefinitionError, parse_field_config
 from .websocket import async_register_commands
@@ -31,6 +31,9 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     hass.data[DOMAIN] = {"runtimes": {}}
 
     async_register_commands(hass)
+
+    # Serve the bundled card immediately (independent of the Lovelace wait below)
+    await async_ensure_card_path(hass)
 
     hass.async_create_task(async_ensure_card_resource(hass))
 

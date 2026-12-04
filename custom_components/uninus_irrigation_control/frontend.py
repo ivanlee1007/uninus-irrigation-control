@@ -9,11 +9,11 @@ from urllib.parse import urlsplit
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.components.lovelace.const import LOVELACE_DATA, MODE_YAML, MODE_STORAGE
 
-from .const import CARD_PATH, CARD_URL, DOMAIN
+from .const import CARD_PATH, CARD_PREFIX, CARD_URL, DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
 
-CARD_PATH_ON_DISK = Path(__file__).with_name("frontend") / "card.js"
+CARD_DIR = Path(__file__).with_name("frontend")
 
 _RESOURCE_LOCK = f"{DOMAIN}.card_resource_lock"
 _RESOURCE_REMOVED = f"{DOMAIN}.card_resource_removed"
@@ -57,6 +57,34 @@ def _ours(hass, url) -> bool:
     return False
 
 
+async def async_ensure_card_path(hass) -> None:
+    """Register the static HTTP path serving the card (best effort, once).
+
+    Kept separate from the resource converge so the file is available even
+    before Lovelace resources are ready; failures are retried by the
+    background ensure in async_setup.
+    """
+    data = hass.data.setdefault(DOMAIN, {})
+    if data.get(_PATH_REGISTERED) or hass.http is None:
+        return
+    try:
+        async with data.setdefault(_RESOURCE_LOCK, asyncio.Lock()):
+            await _register_card_path(hass)
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.info("Static path not registered yet: %s", err)
+
+
+async def _register_card_path(hass) -> None:
+    """Register the card's static path (caller must hold the resource lock)."""
+    data = hass.data.setdefault(DOMAIN, {})
+    if data.get(_PATH_REGISTERED) or hass.http is None:
+        return
+    await hass.http.async_register_static_paths(
+        [StaticPathConfig(CARD_PREFIX, str(CARD_DIR), cache_headers=False)]
+    )
+    data[_PATH_REGISTERED] = True
+
+
 async def async_ensure_card_resource(hass, attempts: int = 8) -> None:
     """Register the JS path once, upserting only our own storage resource.
 
@@ -80,12 +108,7 @@ async def async_ensure_card_resource(hass, attempts: int = 8) -> None:
 
 async def _async_ensure_card_resource_once(hass) -> None:
     """Single ensure pass. Caller must hold the resource lock."""
-    data = hass.data.setdefault(DOMAIN, {})
-    if not data.get(_PATH_REGISTERED) and hass.http is not None:
-        await hass.http.async_register_static_paths([
-            StaticPathConfig(CARD_PATH, str(CARD_PATH_ON_DISK), cache_headers=False)
-        ])
-        data[_PATH_REGISTERED] = True
+    await _register_card_path(hass)
 
     lovelace = hass.data.get(LOVELACE_DATA)
     if lovelace is None:
