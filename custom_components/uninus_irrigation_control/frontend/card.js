@@ -108,6 +108,12 @@
     .linked-step.done .step-state { background:transparent; color:#147a44; }
     .linked-step.failed .step-state { background:transparent; color:#b42318; }
     .linked-step .st { color:#844c00; font:800 16px ui-monospace,Consolas,monospace; font-variant-numeric:tabular-nums; }
+    .linked-step .step-meta { grid-column:1/-1; display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+    .linked-step .step-meta .sm { min-width:0; background:#eef6fb; border:1px solid #dcebf5; border-radius:10px; padding:6px 9px; }
+    .linked-step .step-meta .sm .k { font-size:10px; font-weight:700; letter-spacing:1px; color:#6a7f92; text-transform:uppercase; }
+    .linked-step .step-meta .sm .v { font-size:13.5px; font-weight:800; color:#0b3a5c; margin-top:2px; font-variant-numeric:tabular-nums; }
+    .linked-step.active .step-meta .sm { background:#fff8ec; border-color:#f5e1b5; }
+    .linked-step.active .step-meta .sm .v { color:#844c00; }
     .linked-step .badges { grid-column:1/-1; }
     .badge { color:#516a7d; }
     .badge.unknown { background:#fef2f2; color:#b42318; }
@@ -478,6 +484,16 @@
         node.append(el("div", "k", label), el("div", "v", value));
         return node;
       };
+      const metaCell = (label, value) => {
+        const node = el("div", "sm");
+        node.append(el("div", "k", label), el("div", "v", value));
+        return node;
+      };
+      const stepMeta = (zone) => {
+        const node = el("div", "step-meta");
+        node.append(metaCell("間隔", fmt(zone.interval)), metaCell("持續", fmt(zone.duration)));
+        return node;
+      };
       const equipment = (zone) => {
         const list = el("div", "badges");
         const status = (label, id, on) => {
@@ -613,16 +629,14 @@
           const value = el("div", "t", timing ? fmt(snap.remaining) : "—");
           if (timing) value.dataset.timer = "field";
           mst.append(value, el("div", "cap", cap));
-          const shared = el("div", "step-note");
-          if (isPerZoneTimingMode(mode)) {
-            const activeZone = zones.find((zone) => zone.id === snap.current_zone_id);
-            shared.append(setting("本區間隔", activeZone ? fmt(activeZone.interval) : "—"),
-              setting("本區持續", activeZone ? fmt(activeZone.duration) : "—"));
-          } else {
+          if (!isPerZoneTimingMode(mode)) {
+            const shared = el("div", "step-note");
             shared.append(setting("共用間隔", fmt(snap.shared_interval ?? config.shared_interval)),
               setting("共用持續", fmt(snap.shared_duration ?? config.shared_duration)));
+            master.append(desc, mst, mkDip(fieldOn, fieldSwitchId, "場域"), shared);
+          } else {
+            master.append(desc, mst, mkDip(fieldOn, fieldSwitchId, "場域"));
           }
-          master.append(desc, mst, mkDip(fieldOn, fieldSwitchId, "場域"), shared);
           if (zones.length) {
             const rail = el("div", "countdown-bar");
             const fill = el("div", "countdown-fill");
@@ -664,6 +678,7 @@
               timer.dataset.timer = "field";
               step.append(timer);
             }
+            if (isPerZoneTimingMode(mode)) step.append(stepMeta(zone));
             step.append(equipment(zone));
             steps.append(step);
           });
