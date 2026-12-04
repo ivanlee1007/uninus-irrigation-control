@@ -88,9 +88,8 @@
     .master-bar .m { min-width:0; padding:5px 7px; background:#ffffff1c; border:1px solid #ffffff25; border-radius:10px; }
     .master-bar .m .k { font-size:11px; color:#e0f3ff; }
     .master-bar .m .v { font-weight:800; font-variant-numeric:tabular-nums; }
-    .round-progress { grid-column:1/-1; width:100%; height:5px; appearance:none; border:0; background:#ffffff30; color:#d4efff; accent-color:#d4efff; border-radius:8px; }
-    .round-progress::-webkit-progress-bar { background:#ffffff30; border-radius:8px; }
-    .round-progress::-webkit-progress-value { background:#d4efff; border-radius:8px; }
+    .countdown-bar { grid-column:1/-1; width:100%; height:6px; border:0; border-radius:8px; background:#ffffff30; overflow:hidden; }
+    .countdown-fill { display:block; height:100%; width:0%; background:linear-gradient(90deg,#b7e6ff,#7ad9ff); border-radius:8px; transition:width .5s linear; }
     .sequence-title { margin:0; color:#516a7d; font-size:12px; font-weight:750; }
     .independent-summary { background:linear-gradient(180deg,#fff,#f6fafd); border:1px solid #e5eef5; border-radius:16px; padding:10px 12px; color:#0b3a5c; }
     .independent-summary strong { font-size:17px; }
@@ -407,6 +406,7 @@
             const next = formatTime(remaining);
             if (node.textContent !== next) node.textContent = next;
           });
+          this._patchCountdownFill(snap);
         } else if (key !== this._renderKey) {
           this._renderKey = key;
           this.render(snap);
@@ -420,6 +420,22 @@
           }
         }
       }
+    }
+
+    _patchCountdownFill(snap) {
+      const phase = snap?.phase;
+      const timingPhase = phase === "watering" || phase === "pause";
+      const total = phase === "watering" ? snap.shared_duration : phase === "pause" ? snap.shared_interval : 0;
+      const remaining = timingPhase ? Number(snap.remaining) || 0 : 0;
+      this.querySelectorAll("[data-countdown-fill]").forEach((fill) => {
+        const pct = total > 0 ? Math.min(100, Math.max(0, (remaining / total) * 100)) : 0;
+        fill.style.width = pct + "%";
+        const rail = fill.parentElement;
+        if (rail) {
+          rail.setAttribute("aria-valuemax", String(total > 0 ? total : 1));
+          rail.setAttribute("aria-valuenow", String(remaining));
+        }
+      });
     }
 
     render(snap) {
@@ -584,10 +600,21 @@
             setting("共用持續", fmt(snap.shared_duration ?? config.shared_duration)));
           master.append(desc, mst, mkDip(fieldOn, fieldSwitchId, "場域"), shared);
           if (zones.length) {
-            const rail = el("progress", "round-progress");
-            rail.max = zones.length;
-            rail.value = completed;
-            rail.setAttribute("aria-label", "本輪已完成區數");
+            const rail = el("div", "countdown-bar");
+            const fill = el("div", "countdown-fill");
+            fill.dataset.countdownFill = "true";
+            rail.setAttribute("role", "progressbar");
+            rail.setAttribute("aria-label", "本區倒數進度");
+            rail.setAttribute("aria-valuemin", "0");
+            const timingPhase = phase === "watering" || phase === "pause";
+            const total = phase === "watering" ? snap.shared_duration
+              : phase === "pause" ? snap.shared_interval : 0;
+            const remaining = timingPhase ? Number(snap.remaining) || 0 : 0;
+            rail.setAttribute("aria-valuemax", String(total > 0 ? total : 1));
+            rail.setAttribute("aria-valuenow", String(remaining));
+            const pct = total > 0 ? Math.min(100, Math.max(0, (remaining / total) * 100)) : 0;
+            fill.style.width = pct + "%";
+            rail.append(fill);
             master.append(rail);
           }
           body.append(master);
