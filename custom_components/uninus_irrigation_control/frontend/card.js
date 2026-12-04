@@ -19,7 +19,8 @@
   const EDITOR_TAG = "uninus-irrigation-card-editor";
 
   const STYLES = `
-    :host { display: block; }
+    @keyframes uninus-irrigation-bob { 50% { transform:translateY(-5px); } }
+    uninus-irrigation-card { display:block;
     .card { font-family: "PingFang TC","Microsoft JhengHei","Segoe UI",sans-serif; background:#ffffff; border-radius:26px; overflow:hidden; box-shadow:0 10px 34px rgba(11,58,92,.14), 0 2px 8px rgba(11,58,92,.08); color:#14283a; }
     .hero { background:linear-gradient(135deg,#0288d1 0%,#00acc1 55%,#26a69a 100%); color:#fff; padding:20px 22px; position:relative; overflow:hidden; }
     .hero::after { content:""; position:absolute; right:-46px; top:-46px; width:150px; height:150px; border-radius:50%; background:rgba(255,255,255,.14); }
@@ -32,14 +33,12 @@
     .placeholder { padding:10px 8px 6px; text-align:center; color:#6a7f92; font-size:12px; line-height:1.7; }
     .note { text-align:center; color:#93a5b4; font-size:10.5px; padding:12px 14px 14px; line-height:1.6; }
     .sync-error { margin:0 0 10px; padding:9px 11px; background:#fef2f2; border:1px solid #f1c6c2; border-radius:9px; font-size:11.5px; line-height:1.55; color:#b42318; font-weight:600; }
-    .zones { display:flex; flex-direction:column; gap:11px; }
     .zone { border-radius:18px; border:1px solid #e5eef5; background:linear-gradient(180deg,#ffffff,#f6fafd); padding:13px 14px; transition:transform .2s, box-shadow .2s, border-color .2s, background .2s; }
     .zone:hover { transform:translateY(-1px); box-shadow:0 6px 18px rgba(11,58,92,.10); }
     .zone.is-watering { border-color:#bfe4d2; box-shadow:0 8px 22px rgba(26,120,80,.13); background:linear-gradient(180deg,#f3fcf8,#eef8f1); }
     .zone-head { display:flex; align-items:center; gap:10px; }
     .z-ico { width:44px; height:44px; border-radius:14px; background:linear-gradient(135deg,#e3f2fd,#d7eefb); display:flex; align-items:center; justify-content:center; font-size:22px; flex:0 0 auto; }
-    .zone.is-watering .z-ico { background:linear-gradient(135deg,#d9f6e8,#c9f0dd); animation:bob 1.5s ease-in-out infinite; }
-    @keyframes bob { 50% { transform:translateY(-5px); } }
+    .zone.is-watering .z-ico { background:linear-gradient(135deg,#d9f6e8,#c9f0dd); animation:uninus-irrigation-bob 1.5s ease-in-out infinite; }
     .z-name-wrap { flex:1; min-width:0; }
     .z-name { font-size:15.5px; font-weight:800; color:#0b3a5c; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
     .z-sub { font-size:11px; color:#6a7f92; margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -60,16 +59,13 @@
     .dip .knob { position:absolute; top:3px; left:3px; width:26px; height:26px; border-radius:50%; background:#fff; transition:left .25s; box-shadow:0 2px 6px rgba(0,0,0,.28); }
     .dip.on .knob { left:33px; }
     .dip:disabled { opacity:.4; cursor:not-allowed; }
-    @media (max-width:420px) { .z-meta { grid-template-columns:1fr; } .z-timer .t { font-size:19px; } }
-    .master-bar { margin:0 0 11px; border-radius:16px; background:linear-gradient(135deg,#0b3a5c,#01579b); color:#fff; padding:12px 14px; display:flex; align-items:center; gap:12px; }
+    .master-bar { margin:0; border-radius:16px; background:linear-gradient(135deg,#0b3a5c,#01579b); color:#fff; padding:12px 14px; display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:8px 12px; align-items:center; }
     .master-bar .mt { flex:1; min-width:0; }
     .master-bar .l { font-size:10.5px; opacity:.85; font-weight:700; letter-spacing:1.5px; }
-    .master-bar .v { font-size:16.5px; font-weight:800; margin-top:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-    .master-bar .master-ico { font-size:26px; flex:0 0 auto; }
-    .master-timer { text-align:center; flex:0 0 auto; font-variant-numeric:tabular-nums; }
-    .master-timer .t { font-size:24px; font-weight:800; letter-spacing:.5px; }
-    .master-timer .cap { font-size:9px; letter-spacing:1.5px; opacity:.85; margin-top:2px; text-transform:uppercase; }
-    .linked-steps { display:flex; flex-direction:column; gap:7px; }
+    .master-bar .v { white-space:normal; overflow-wrap:anywhere; font-size:clamp(17px,3.3cqi,25px); line-height:1.25; }
+    .master-timer { min-width:0; text-align:left; font-variant-numeric:tabular-nums; }
+    .master-timer .t { font:800 clamp(30px,8cqi,57px)/1.06 ui-monospace,Consolas,monospace; font-variant-numeric:tabular-nums; }
+    .master-timer .cap { color:#e0f3ff; font-size:11px; letter-spacing:0; opacity:1; text-transform:uppercase; }
     .linked-step { display:grid; grid-template-columns:30px 1fr auto; align-items:center; gap:10px; border-radius:14px; padding:9px 11px; border:1px solid #e5eef5; background:#fdfefe; }
     .linked-step.done { background:#eefaf1; border-color:#c6e7cf; }
     .linked-step.active { background:linear-gradient(135deg,#fdf0d7,#fce8c5); border-color:#f5d9a5; box-shadow:0 4px 12px rgba(180,140,40,.16); }
@@ -80,9 +76,79 @@
     .linked-step.active .st { color:#b36800; }
     .linked-step.done .st { color:#1b8a50; }
     .linked-step .n { font-size:13.5px; font-weight:700; color:#0b3a5c; }
-    .linked-step .n small { display:block; font-size:10.5px; color:#6a7f92; font-weight:500; margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
     .step-note { margin-top:11px; display:grid; grid-template-columns:1fr 1fr; gap:8px; }
-    @media (max-width:420px) { .step-note { grid-template-columns:1fr; } }
+    .card { container: irrigation-card / inline-size; }
+    .hero::before { content:""; position:absolute; right:34px; bottom:-86px; width:190px; height:190px; border-radius:50%; background:#ffffff17; }
+    .hero-title, .linked-step .n, .z-name { overflow-wrap:anywhere; }
+    .hero-mode { background:#075482; border-color:#ffffff72; }
+    .body { display:grid; gap:10px; min-width:0; }
+    .master-bar { background:radial-gradient(ellipse at 78% -40%,#0288d14a,transparent 64%),linear-gradient(135deg,#0b3a5c,#01579b); }
+    .master-stage { color:#e0f3ff; font-size:12px; margin-top:3px; }
+    .master-bar .step-note { grid-column:1/-1; margin:0; grid-template-columns:repeat(2,minmax(0,1fr)); }
+    .master-bar .m { min-width:0; padding:5px 7px; background:#ffffff1c; border:1px solid #ffffff25; border-radius:10px; }
+    .master-bar .m .k { font-size:11px; color:#e0f3ff; }
+    .master-bar .m .v { font-weight:800; font-variant-numeric:tabular-nums; }
+    .round-progress { grid-column:1/-1; width:100%; height:5px; appearance:none; border:0; background:#ffffff30; color:#d4efff; accent-color:#d4efff; border-radius:8px; }
+    .round-progress::-webkit-progress-bar { background:#ffffff30; border-radius:8px; }
+    .round-progress::-webkit-progress-value { background:#d4efff; border-radius:8px; }
+    .sequence-title { margin:0; color:#516a7d; font-size:12px; font-weight:750; }
+    .independent-summary { background:linear-gradient(180deg,#fff,#f6fafd); border:1px solid #e5eef5; border-radius:16px; padding:10px 12px; color:#0b3a5c; }
+    .independent-summary strong { font-size:17px; }
+    .round-fault { color:#b42318; font-weight:700; }
+    .linked-steps,.zones { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr)); gap:7px; }
+    .linked-step { min-width:0; grid-template-columns:minmax(0,1fr) auto; gap:6px 8px; align-content:start; border-top-width:3px; }
+    .linked-step.done { border-top-color:#1b8a50; }
+    .linked-step.failed { background:#fef2f2; border-color:#f1c6c2; border-top-color:#b42318; }
+    .linked-step.failed .num { background:#fbe0dd; color:#b42318; }
+    .linked-step.active .num { color:#1d180f; }
+    .step-id { display:flex; align-items:center; gap:7px; min-width:0; }
+    .linked-step .n { white-space:normal; min-width:0; }
+    .linked-step .num { flex:none; }
+    .step-state { display:inline-block; width:max-content; max-width:100%; margin-top:4px; border-radius:999px; padding:2px 7px; background:#f0f4f8; color:#516a7d; font-size:11px; font-weight:750; }
+    .linked-step.active .step-state { background:#e08a0019; color:#844c00; }
+    .linked-step.done .step-state { background:transparent; color:#147a44; }
+    .linked-step.failed .step-state { background:transparent; color:#b42318; }
+    .linked-step .st { color:#844c00; font:800 16px ui-monospace,Consolas,monospace; font-variant-numeric:tabular-nums; }
+    .linked-step .badges { grid-column:1/-1; }
+    .badge { color:#516a7d; }
+    .badge.unknown { background:#fef2f2; color:#b42318; }
+    .badge.on { color:#147a44; }
+    .zone { min-width:0; padding:9px; }
+    .zone .z-name,.zone .z-sub { white-space:normal; overflow-wrap:anywhere; }
+    .zone .z-head { gap:6px; }
+    .zone .z-ico { width:28px; height:28px; font-size:17px; border-radius:10px; }
+    .zone .z-timer .t { font:800 17px ui-monospace,Consolas,monospace; }
+    .zone .z-timer .cap { color:#516a7d; letter-spacing:0; }
+    .zone .z-meta { grid-template-columns:repeat(2,minmax(0,1fr)); margin-top:7px; gap:5px; }
+    .zone .z-meta .m { min-width:0; padding:5px 6px; }
+    .zone .z-foot { margin-top:6px; gap:4px; flex-wrap:wrap; }
+    .zone .z-foot .badges { min-width:0; }
+    .badge { overflow-wrap:anywhere; }
+    .dip { width:54px; height:44px; background:none; box-shadow:none; }
+    .dip.on { background:none; }
+    .dip::before { content:""; position:absolute; inset:8px 0; border-radius:999px; background:#b8c3cd; box-shadow:inset 0 2px 5px #0003; }
+    .dip.on::before { background:linear-gradient(135deg,#00acc1,#0288d1); }
+    .dip .knob { top:11px; width:22px; height:22px; }
+    .dip.on .knob { left:29px; }
+    .dip:focus-visible { outline:2px solid #0288d1; outline-offset:1px; }
+    .master-bar .dip:focus-visible { outline-color:#e0f3ff; }
+    .note { color:#516a7d; padding-top:0; }
+    @container irrigation-card (max-width:445px) {
+      .linked-steps,.zones { grid-template-columns:minmax(0,1fr); }
+      .linked-steps { padding-inline-start:9px; border-inline-start:2px solid #e5eef5; }
+      .linked-step { border-top-width:1px; }
+      .linked-step .badges { padding-inline-start:33px; }
+    }
+    @container irrigation-card (max-width:380px) {
+      .hero { padding:12px; } .hero-title { font-size:22px; } .body { padding-inline:9px; }
+      .master-bar { grid-template-columns:minmax(0,1fr) auto; padding:8px 10px; }
+      .master-bar .mt { grid-column:1; grid-row:1; }
+      .master-timer { grid-column:1; grid-row:2; display:flex; gap:6px; align-items:baseline; flex-wrap:wrap; }
+      .master-timer .t { font-size:35px; }
+      .master-bar .dip { grid-column:2; grid-row:1 / span 2; }
+    }
+    @media(prefers-reduced-motion:reduce) { .zone.is-watering .z-ico { animation:none; } .dip .knob { transition:none; } }
+    }
   `;
 
   const EDITOR_STYLES = `
@@ -125,6 +191,11 @@
     idle: "閒置",
     error: "失敗",
   };
+
+  function formatTime(seconds) {
+    const s = Math.max(0, Math.round(Number(seconds) || 0));
+    return String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0");
+  }
 
   const escapeHTML = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -189,13 +260,19 @@
       // Periodic refresh keeps the card alive across transient WebSocket
       // failures (e.g. right after HA startup) even when nothing ticks.
       this._refreshTimer = setInterval(() => {
-        if (this.config && this.config.entry_id) this._refresh();
+        if (this.config?.entry_id) this._refresh();
       }, 10000);
+      this._refresh();
     }
 
     disconnectedCallback() {
       if (this._refreshTimer) clearInterval(this._refreshTimer);
       this._refreshTimer = null;
+      this._readFlight = null;
+      this._refreshPending = false;
+      this._renderKey = null;
+      this._lastError = false;
+      this.render(null);
     }
 
     setConfig(config) {
@@ -207,12 +284,24 @@
       this._lastError = false;
       this._syncError = "";
       this._lastSyncAttempt = 0;
+      this._readFlight = null;
+      this._refreshPending = false;
+      this._renderKey = null;
+      this.render(null);
       this._refresh();
     }
 
     set hass(hass) {
+      const previous = this._hass;
       this._hass = hass;
-      if (this.config) {
+      if (previous && (previous.connection || previous.callWS) !== (hass?.connection || hass?.callWS)) {
+        this._readFlight = null;
+        this._refreshPending = false;
+        this._renderKey = null;
+        this._lastError = false;
+        this.render(null);
+      }
+      if (this.config && hass) {
         this._syncField();
         this._refresh();
       }
@@ -290,10 +379,45 @@
     }
 
     async _refresh() {
-      const snap = await this._fetchSnapshot();
-      this._lastSnapshot = snap;
-      this._lastError = snap === null && !!this.config.entry_id;
-      this.render(snap);
+      const config = this.config;
+      if (!this.isConnected || !config?.entry_id || !this._hass?.callWS) return;
+      if (this._readFlight) {
+        this._refreshPending = true;
+        return;
+      }
+      const flight = {};
+      this._readFlight = flight;
+      try {
+        const data = await this._fetchSnapshot();
+        if (this._readFlight !== flight || !this.isConnected || this.config !== config) return;
+        const snap = data?.mode === config.mode && Array.isArray(data.zones) ? data : null;
+        this._lastSnapshot = snap;
+        this._lastError = !snap;
+        const entities = this._hass?.states;
+        const keys = snap ? [snap.switch_entity_id, ...snap.zones.flatMap((zone) => [zone.switch_entity_id, zone.valve, zone.motor])] : [];
+        const key = JSON.stringify([this._syncError, snap, keys.map((id) => entities?.[id]?.state)],
+          (name, value) => name === "remaining" ? undefined : value);
+        if (key === this._renderKey && snap) {
+          // HA owns time; patch readouts only, so a tick never detaches the controls.
+          this.querySelectorAll("[data-timer]").forEach((node) => {
+            const id = node.dataset.timer;
+            const remaining = id === "field" ? snap.remaining : snap.zones[Number(id)]?.remaining;
+            const next = formatTime(remaining);
+            if (node.textContent !== next) node.textContent = next;
+          });
+        } else if (key !== this._renderKey) {
+          this._renderKey = key;
+          this.render(snap);
+        }
+      } finally {
+        if (this._readFlight === flight) {
+          this._readFlight = null;
+          if (this._refreshPending) {
+            this._refreshPending = false;
+            this._refresh();
+          }
+        }
+      }
     }
 
     render(snap) {
@@ -302,19 +426,34 @@
       const name = config.name;
       const mode = config.mode;
       const modeLabel = mode === "linked" ? "連動模式" : "獨立模式";
-      const modeMode = mode === "linked" ? "依序澆灌" : "各區獨立";
       const missingEntryId = !config.entry_id;
       const hass = this._hass;
 
-      const fmt = (s) => {
-        s = Math.max(0, Math.round(Number(s) || 0));
-        return String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0");
+      const fmt = formatTime;
+      const target = this.contains(document.activeElement) ? document.activeElement.dataset.switchEntity : null;
+      const el = (tag, className, text) => {
+        const node = document.createElement(tag);
+        if (className) node.className = className;
+        if (text !== undefined) node.textContent = text;
+        return node;
       };
-      const fmtInterval = (s) => {
-        s = Math.max(0, Math.round(Number(s) || 0));
-        return s >= 60 ? `${Math.round(s / 60)} 分` : `${s} 秒`;
+      const setting = (label, value) => {
+        const node = el("div", "m");
+        node.append(el("div", "k", label), el("div", "v", value));
+        return node;
       };
-
+      const equipment = (zone) => {
+        const list = el("div", "badges");
+        const status = (label, id, on) => {
+          const state = hass?.states?.[id]?.state;
+          return state === "on" || (state === undefined && on) ? el("span", "badge on", `${label}開`)
+            : state === "off" ? el("span", "badge", `${label}關`)
+            : el("span", "badge unknown", `${label}未確認`);
+        };
+        list.append(status("電磁閥", zone.valve, zone.valve_on), zone.motor_bound
+          ? status("馬達", zone.motor, zone.motor_on) : el("span", "badge", "馬達未綁定"));
+        return list;
+      };
       const style = document.createElement("style");
       style.textContent = STYLES;
 
@@ -326,7 +465,7 @@
       hero.className = "hero";
       const kicker = document.createElement("div");
       kicker.className = "hero-kicker";
-      kicker.textContent = modeLabel;
+      kicker.textContent = "UNiNUS / IRRIGATION CONTROL";
       const title = document.createElement("div");
       title.className = "hero-title";
       title.textContent = name;
@@ -338,15 +477,16 @@
         live.textContent = "未設定場域";
       } else if (snap) {
         if (mode === "linked") {
-          live.textContent = snap.enabled ? `澆灌中 · ${PHASE_LABEL[snap.phase] || snap.phase || "澆灌中"}` : "閒置";
+          live.textContent = snap.enabled ? (snap.phase === "idle" ? "啟動中" : PHASE_LABEL[snap.phase] || "狀態未確認") : "閒置";
         } else {
           const zones = snap.zones || [];
           const watering = zones.some((z) => z.phase === "watering");
           const error = zones.some((z) => z.phase === "error");
           const anythingOn = zones.some((z) => z.enabled || z?.phase === "valve_opening" || z?.phase === "valve_closing");
-          if (watering) live.textContent = "澆灌中 · 澆灌中";
-          else if (error) live.textContent = "錯誤 · 閥門未開啟";
-          else if (anythingOn) live.textContent = "啟動中";
+          if (error) live.textContent = "區域未完成";
+          else if (watering) live.textContent = "澆灌中";
+          else if (zones.some((z) => z.phase === "pause")) live.textContent = "間隔中";
+          else if (anythingOn) live.textContent = "處理中";
           else live.textContent = "閒置";
         }
       } else if (this._lastError) {
@@ -355,10 +495,10 @@
         live.textContent = "狀態載入中…";
       }
       const modePill = document.createElement("span");
-      modePill.className = "pill";
-      modePill.textContent = modeMode;
-      meta.appendChild(live);
-      meta.appendChild(modePill);
+      modePill.className = "pill hero-mode";
+      modePill.textContent = modeLabel;
+      meta.append(live, modePill);
+      if (Array.isArray(snap?.zones)) meta.append(el("span", "pill hero-mode", `${snap.zones.length} 區`));
       hero.appendChild(kicker);
       hero.appendChild(title);
       hero.appendChild(meta);
@@ -379,16 +519,21 @@
         const dip = document.createElement("button");
         dip.className = "dip" + (isOn ? " on" : "");
         dip.type = "button";
+        dip.setAttribute("role", "switch");
         dip.setAttribute("aria-label", `${zoneLabel} 開關`);
-        dip.disabled = !entityId;
+        dip.setAttribute("aria-checked", String(isOn));
+        const state = hass?.states?.[entityId]?.state;
+        dip.disabled = !entityId || !hass?.callService || !["on", "off"].includes(state);
+        if (entityId) dip.dataset.switchEntity = entityId;
         const knob = document.createElement("span");
         knob.className = "knob";
         dip.appendChild(knob);
-        if (entityId && hass) {
+        if (entityId) {
           dip.addEventListener("click", () => {
-            const st = hass.states[entityId]?.state;
-            const willOn = st !== "on";
-            hass.callService("switch", willOn ? "turn_on" : "turn_off", { entity_id: entityId })
+            const owner = this._hass;
+            const st = owner?.states?.[entityId]?.state;
+            if (!dip.isConnected || !owner?.callService || !["on", "off"].includes(st)) return;
+            owner.callService("switch", st === "off" ? "turn_on" : "turn_off", { entity_id: entityId })
               .catch((err) => console.warn("[uninus-irrigation] switch toggle failed:", err));
           });
         }
@@ -402,98 +547,89 @@
         body.appendChild(hint);
       } else if (snap && Array.isArray(snap.zones)) {
         if (mode === "linked") {
-          // ── Linked mode: master bar + ordered steps ──
           const fieldSwitchId = snap.switch_entity_id;
-          const fieldState = fieldSwitchId ? hass?.states?.[fieldSwitchId]?.state : undefined;
-          const fieldOn = fieldState === "on";
-          const master = document.createElement("div");
-          master.className = "master-bar";
-          const mIco = document.createElement("div");
-          mIco.className = "master-ico";
-          mIco.textContent = "🌀";
-          const mt = document.createElement("div");
-          mt.className = "mt";
-          const ml = document.createElement("div");
-          ml.className = "l";
-          ml.textContent = "場域連動開關";
-          const mv = document.createElement("div");
-          mv.className = "v";
-          const currentZone = Array.isArray(snap.zones) ? snap.zones.find((z) => z.status === "active") : null;
-          mv.textContent = fieldOn ? (currentZone ? `${currentZone.name} · 依序澆灌中` : "開啟 · 依序澆灌中") : "未啟動";
-          mt.appendChild(ml);
-          mt.appendChild(mv);
-          master.appendChild(mIco);
-          master.appendChild(mt);
-          if (fieldOn && snap.remaining > 0) {
-            const mtWrap = document.createElement("div");
-            mtWrap.className = "master-timer";
-            const mtT = document.createElement("div");
-            mtT.className = "t";
-            mtT.textContent = fmt(snap.remaining);
-            const mtCap = document.createElement("div");
-            mtCap.className = "cap";
-            mtCap.textContent = snap.phase === "pause" ? "間隔倒數" : "持續倒數";
-            mtWrap.appendChild(mtT);
-            mtWrap.appendChild(mtCap);
-            master.appendChild(mtWrap);
+          const fieldOn = hass?.states?.[fieldSwitchId]?.state === "on";
+          const zones = snap.zones;
+          const phase = snap.enabled ? snap.phase : "idle";
+          const index = zones.findIndex((zone) => zone.id === snap.current_zone_id);
+          const current = zones[index];
+          const completed = zones.filter((zone) => zone.status === "done").length;
+          const failed = zones.filter((zone) => zone.status === "failed").length;
+          const onBreak = phase === "pause";
+          const nextRound = onBreak && index === zones.length - 1;
+          const timing = phase === "watering" || onBreak;
+          const cap = onBreak ? (nextRound ? "下輪倒數" : "下一區倒數")
+            : phase === "watering" ? "灑水剩餘"
+            : phase === "error" ? "區域未完成"
+            : phase === "idle" && snap.enabled ? "啟動中"
+            : PHASE_LABEL[phase] || "狀態未確認";
+
+          const master = el("section", "master-bar");
+          const desc = el("div", "mt");
+          desc.append(el("div", "l", "場域控制"),
+            el("div", "v", onBreak ? (nextRound ? "等待下一輪" : "等待下一區")
+              : current?.name || (snap.enabled ? "準備依序澆灌" : "場域未啟動")),
+            el("div", "master-stage", onBreak && !nextRound && zones[index + 1]
+              ? `下一區：${zones[index + 1].name}`
+              : !onBreak && current ? `第 ${index + 1} / ${zones.length} 區 · ${cap === "灑水剩餘" ? "澆灌中" : cap}`
+              : snap.enabled ? "依序澆灌" : "場域連動開關"));
+          const mst = el("div", "master-timer");
+          const value = el("div", "t", timing ? fmt(snap.remaining) : "—");
+          if (timing) value.dataset.timer = "field";
+          mst.append(value, el("div", "cap", cap));
+          const shared = el("div", "step-note");
+          shared.append(setting("共用間隔", fmt(snap.shared_interval ?? config.shared_interval)),
+            setting("共用持續", fmt(snap.shared_duration ?? config.shared_duration)));
+          master.append(desc, mst, mkDip(fieldOn, fieldSwitchId, "場域"), shared);
+          if (zones.length) {
+            const rail = el("progress", "round-progress");
+            rail.max = zones.length;
+            rail.value = completed;
+            rail.setAttribute("aria-label", "本輪已完成區數");
+            master.append(rail);
           }
-          master.appendChild(mkDip(fieldOn, fieldSwitchId, "場域"));
-          body.appendChild(master);
+          body.append(master);
 
-          const steps = document.createElement("div");
-          steps.className = "linked-steps";
-          snap.zones.forEach((zone, i) => {
-            const step = document.createElement("div");
-            const status = zone.status || "pending";
-            step.className = "linked-step" + (status === "done" ? " done" : status === "active" ? " active" : "");
-            const num = document.createElement("span");
-            num.className = "num";
-            num.textContent = status === "done" ? "✓" : String(i + 1);
-            const n = document.createElement("div");
-            n.className = "n";
-            n.textContent = zone.name;
-            const sub = document.createElement("small");
-            const valveTxt = zone.valve_on ? "電磁閥 ✓" : "電磁閥 …";
-            const motorTxt = zone.motor_bound ? (zone.motor_on ? "馬達 ✓" : "馬達 …") : "馬達未綁定";
-            sub.textContent = `${valveTxt} · ${motorTxt}`;
-            n.appendChild(sub);
-            const st = document.createElement("span");
-            st.className = "st";
-            if (status === "done") st.textContent = "已完成";
-            else if (status === "active") st.textContent = snap.remaining > 0 ? fmt(snap.remaining) : "進行中";
-            else st.textContent = "待機";
-            step.appendChild(num);
-            step.appendChild(n);
-            step.appendChild(st);
-            steps.appendChild(step);
+          const heading = el("h3", "sequence-title", `本輪進度 · ${completed} / ${zones.length} 區完成`);
+          if (failed) heading.append(el("span", "round-fault", ` · ${failed} 區未完成`));
+          const steps = el("div", "linked-steps");
+          steps.setAttribute("role", "list");
+          zones.forEach((zone, i) => {
+            const status = !snap.enabled ? "pending" : zone.status;
+            const suffix = ["done", "active", "failed"].includes(status) ? ` ${status}` : "";
+            const step = el("div", `linked-step${suffix}`);
+            step.setAttribute("role", "listitem");
+            if (status === "active") step.setAttribute("aria-current", "step");
+            const id = el("div", "step-id");
+            const num = el("span", "num", status === "done" ? "✓" : String(i + 1).padStart(2, "0"));
+            num.setAttribute("aria-hidden", "true");
+            const n = el("div", "n", zone.name);
+            const label = status === "done" ? "已完成" : status === "failed" ? "未完成"
+              : status === "active" ? PHASE_LABEL[phase] || "處理中" : "待機";
+            n.append(el("br"), el("span", "step-state", label));
+            id.append(num, n);
+            step.append(id);
+            if (status === "active" && phase === "watering") {
+              const timer = el("span", "st", fmt(snap.remaining));
+              timer.dataset.timer = "field";
+              step.append(timer);
+            }
+            step.append(equipment(zone));
+            steps.append(step);
           });
-          body.appendChild(steps);
-
-          const meta = document.createElement("div");
-          meta.className = "step-note";
-          const mkMeta = (label, value) => {
-            const m = document.createElement("div");
-            m.className = "m";
-            const k = document.createElement("div");
-            k.className = "k";
-            k.textContent = label;
-            const v = document.createElement("div");
-            v.className = "v";
-            v.textContent = value;
-            m.appendChild(k);
-            m.appendChild(v);
-            return m;
-          };
-          const mi = mkMeta("共用間隔", fmtInterval(snap.shared_interval ?? config.shared_interval));
-          const md = mkMeta("共用持續", fmt(snap.shared_duration ?? config.shared_duration));
-          meta.appendChild(mi);
-          meta.appendChild(md);
-          body.appendChild(meta);
+          body.append(heading, steps);
         } else {
           // ── Independent mode: per-zone cards + dips ──
           const list = document.createElement("div");
           list.className = "zones";
-          for (const zone of snap.zones) {
+          const running = snap.zones.filter((zone) => zone.phase === "watering").length;
+          const waiting = snap.zones.filter((zone) => zone.phase === "pause").length;
+          const summary = el("section", "independent-summary");
+          summary.append(el("div", "sequence-title", "場域摘要"),
+            el("strong", "", running ? `${running} 區正在澆灌` : waiting ? `${waiting} 區間隔中` : "目前無澆灌"),
+            el("div", "sequence-title", "各區獨立計時與控制"));
+          body.append(summary, el("h3", "sequence-title", "區域控制"));
+          for (const [index, zone] of snap.zones.entries()) {
             const zoneSwitchId = zone.switch_entity_id;
             const zonest = zoneSwitchId ? hass?.states?.[zoneSwitchId]?.state : undefined;
             const isOn = zonest === "on";
@@ -515,7 +651,7 @@
             zname.textContent = zone.name;
             const zsub = document.createElement("div");
             zsub.className = "z-sub";
-            zsub.textContent = zone.motor_bound ? `電磁閥 ${zone.valve} · 馬達 ${zone.motor}` : `電磁閥 ${zone.valve} · 馬達未綁定`;
+            zsub.textContent = zone.phase === "error" ? "區域未完成" : PHASE_LABEL[zone.phase] || "狀態未確認";
             nameWrap.appendChild(zname);
             nameWrap.appendChild(zsub);
             const timer = document.createElement("div");
@@ -525,21 +661,19 @@
             const cap = document.createElement("div");
             cap.className = "cap";
             const phase = zone.phase || "idle";
-            if (zone.remaining > 0 && (phase === "watering" || phase === "pause")) {
+            if (phase === "watering" || phase === "pause") {
               t.textContent = fmt(zone.remaining);
+              t.dataset.timer = String(index);
               cap.textContent = phase === "pause" ? "間隔倒數" : "持續倒數";
             } else if (phase === "error") {
-              t.textContent = "錯誤";
-              cap.textContent = "閥門未確認";
+              t.textContent = "—";
+              cap.textContent = "區域未完成";
             } else if (phase === "valve_opening") {
               t.textContent = "—";
               cap.textContent = "閥門開啟中";
             } else if (phase === "valve_closing") {
               t.textContent = "—";
               cap.textContent = "閥門關閉中";
-            } else if (phase === "watering" || (isOn && (phase === "watering" || phase === "valve_opening" || phase === "valve_closing"))) {
-              t.textContent = "—";
-              cap.textContent = "進行中";
             } else if (isOn) {
               t.textContent = "—";
               cap.textContent = "啟動中";
@@ -568,7 +702,7 @@
               m.appendChild(v);
               return m;
             };
-            const mi = mkMeta("間隔", fmtInterval(zone.interval));
+            const mi = mkMeta("間隔", fmt(zone.interval));
             const md = mkMeta("持續", fmt(zone.duration));
             metaRow.appendChild(mi);
             metaRow.appendChild(md);
@@ -616,6 +750,10 @@
       card.appendChild(note);
 
       this.replaceChildren(style, card);
+      if (target) {
+        const control = [...card.querySelectorAll("[data-switch-entity]")].find((node) => node.dataset.switchEntity === target);
+        if (control && !control.disabled) control.focus({ preventScroll: true });
+      }
     }
   }
 

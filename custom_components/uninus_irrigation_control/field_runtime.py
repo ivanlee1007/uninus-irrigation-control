@@ -58,6 +58,7 @@ class FieldRuntime:
         self.phase = IDLE
         self.remaining = 0
         self.current_zone_id: str | None = None
+        self._round_results: dict[str, str] = {}
 
         self._zone_task: dict[str, asyncio.Task] = {}
         self._linked_task: asyncio.Task | None = None
@@ -122,21 +123,13 @@ class FieldRuntime:
 
     def snapshot(self) -> dict:
         if self.config.mode == "linked":
-            active_idx = None
-            for i, z in enumerate(self.config.zones):
-                if z.id == self.current_zone_id:
-                    active_idx = i
-                    break
             zones = []
-            for i, z in enumerate(self.config.zones):
-                if active_idx is None:
-                    status = "pending"
-                elif i < active_idx:
-                    status = "done"
-                elif i == active_idx:
-                    status = "active"
-                else:
-                    status = "pending"
+            for z in self.config.zones:
+                status = "pending"
+                if self.enabled:
+                    status = self._round_results.get(z.id, "pending")
+                    if status == "pending" and z.id == self.current_zone_id:
+                        status = "active"
                 zones.append({**self._zone_state(z), "status": status})
             return {
                 "mode": "linked",
@@ -251,6 +244,8 @@ class FieldRuntime:
             await asyncio.sleep(1)
             remaining -= 1
         st.remaining = 0
+        if self.config.mode == "linked":
+            self._refresh(key)
 
     async def _pause_loop(self, zone: Zone, seconds: int) -> None:
         st = self._cycle_state(zone)
@@ -272,6 +267,8 @@ class FieldRuntime:
             # 1. valve on
             st.phase = VALVE_OPENING
             st.remaining = 0
+            if self.config.mode == "linked":
+                self._refresh("__field__")
             await self.persist()
             if not await self._turn_on(zone.valve, VALVE_WAIT_TIMEOUT):
                 st.phase = ERROR
@@ -304,6 +301,8 @@ class FieldRuntime:
             # 5. valve off
             st.phase = VALVE_CLOSING
             st.remaining = 0
+            if self.config.mode == "linked":
+                self._refresh("__field__")
             await self.persist()
             await self._turn_off(zone.valve, VALVE_OFF_TIMEOUT)
 
@@ -345,16 +344,26 @@ class FieldRuntime:
         self.enabled = True  # task entry marker; set in enable()
         try:
             while self.enabled:
+                self._round_results.clear()
                 for zone in self.config.zones:
                     if not self.enabled:
                         return
                     completed = await self._run_zone_cycle(zone, duration)
+                    if not self.enabled:
+                        return
+                    # A cycle can end with an output acknowledgement missing.
+                    # Report it as incomplete without changing command order or cadence.
+                    confirmed_off = all(
+                        (state := self.hass.states.get(entity_id)) is not None
+                        and state.state == "off"
+                        for entity_id in (zone.valve, zone.motor) if entity_id
+                    )
+                    self._round_results[zone.id] = "done" if completed and confirmed_off else "failed"
                     if not completed:
+                        self._refresh("__field__")
                         _LOGGER.error("%s: 區域未完成，往後繼續", zone.name)
                         await asyncio.sleep(5)
                         continue
-                    if not self.enabled:
-                        return
                     await self._pause_loop(zone, interval)
         except asyncio.CancelledError:
             pass
@@ -362,6 +371,8 @@ class FieldRuntime:
             self.phase = IDLE
             self.remaining = 0
             self.current_zone_id = None
+            self._round_results.clear()
+            self._refresh("__field__")
 
     # ─── control API ──────────────────────────────────────────────────────
 
