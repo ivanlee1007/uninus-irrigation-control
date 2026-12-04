@@ -1037,8 +1037,16 @@
       if (!field) return;
       const index = Number(target.dataset.index);
       if (target.tagName === "SELECT") {
-        if (field === "entry_id" || field === "mode") {
+        if (field === "entry_id") {
           this._setField(field, target.value);
+          return;
+        }
+        if (field === "mode") {
+          this._setField(field, target.value);
+          // Mode changes which sections are visible (shared timing vs per-zone
+          // intervals); re-render so the relevant fields appear immediately.
+          this._render();
+          return;
         }
         return;
       }
