@@ -2,6 +2,10 @@
 
 Run: uv run --no-project --with playwright python tests/card_settings_boundary_browser.py
 Set IRRIGATION_BROWSER_CHANNEL=msedge (or chrome) to use an installed browser.
+
+The card settings boundary: YAML never carries zones or timing; the YAML only
+selects the entry; the editor renders controls for administrators but never
+calls sync_field until the user explicitly saves.
 """
 import os
 from pathlib import Path
@@ -116,11 +120,65 @@ class CardSettingsBoundary(unittest.TestCase):
         }''')
         expect(select.locator('option[value=second]')).to_have_count(1, timeout=2500)
         expect(select).to_have_value('second', timeout=2500)
-        expect(editor.locator('input, ha-entity-picker, [data-action]')).to_have_count(0, timeout=2500)
+        # Explicit editor controls exist for admins, but no data-action attribute
+        # may carry a hidden write, and nothing may fire until the user saves.
+        expect(editor.locator('[data-action]')).to_have_count(0, timeout=2500)
+        expect(editor.locator('.zones-section input').first).to_be_visible(timeout=2500)
+        self.assertEqual(page.evaluate('f.calls.services'), [])
         expect(editor).to_contain_text('重新設定', timeout=2500)
         expect(page.locator('.hero-title')).to_have_text('實際場域', timeout=2500)
         self.assertEqual(page.evaluate('f.calls.configs'), [saved])
         self.assertEqual(page.evaluate('f.calls.services'), [])
+
+    def test_explicit_save_fires_sync_field_with_draft_only_on_click(self):
+        page = self.page
+        page.evaluate('() => { f.editor = f.open({type:f.type, entry_id:"second"}); }')
+        editor = page.locator('uninus-irrigation-card-editor')
+        section = editor.locator('.zones-section')
+        expect(section).to_have_count(1, timeout=2500)
+        # Opening and reading the snapshots must never write.
+        self.assertEqual(page.evaluate('f.calls.services'), [])
+        name = section.locator('input[aria-label="場域名稱"]')
+        expect(name).to_have_value('實際場域', timeout=2500)
+        # Editing the draft never writes either.
+        name.fill('實際場域更名')
+        self.assertEqual(page.evaluate('f.calls.services'), [])
+        # Persist only via the explicit save button.
+        save = section.locator('button.primary')
+        expect(save).to_be_enabled(timeout=2500)
+        save.click()
+        page.wait_for_function('() => f.calls.services.length === 1', timeout=2500)
+        domain, service, payload = page.evaluate('f.calls.services[0]')
+        self.assertEqual((domain, service), ('uninus_irrigation_control', 'sync_field'))
+        self.assertEqual(payload['entry_id'], 'second')
+        self.assertEqual(payload['name'], '實際場域更名')
+        self.assertEqual(payload['mode'], 'linked')
+        self.assertEqual(payload['zones'], [{'id': 'z1', 'name': '實際一區', 'valve': 'switch.valve', 'motor': 'switch.motor', 'interval': 27, 'duration': 72}])
+        self.assertEqual(payload['shared_interval'], 37)
+        self.assertEqual(payload['shared_duration'], 81)
+        # One save, one call; a second click without further edits does not resend.
+        self.assertEqual(len(page.evaluate('f.calls.services')), 1)
+        save2 = section.locator('button.primary')
+        self.assertTrue(save2.is_disabled())
+
+    def test_add_and_validate_zone_stays_in_draft_until_save(self):
+        page = self.page
+        page.evaluate('() => { f.editor = f.open({type:f.type, entry_id:"second"}); }')
+        editor = page.locator('uninus-irrigation-card-editor')
+        section = editor.locator('.zones-section')
+        expect(section).to_have_count(1, timeout=2500)
+        expect(section.locator('.zone-row')).to_have_count(1, timeout=2500)
+        # Invalid draft: new zone has no valve -> save is refused without a call.
+        section.get_by_role('button', name='＋ 新增區域').click()
+        expect(section.locator('.zone-row')).to_have_count(2, timeout=2500)
+        save = section.locator('button.primary')
+        expect(save).to_be_enabled(timeout=2500)
+        save.click()
+        self.assertEqual(page.evaluate('f.calls.services'), [])
+        expect(section.locator('.error')).to_contain_text('電磁閥未設定實體', timeout=2500)
+        # Still keeps the draft: the saved zones are unchanged.
+        self.assertEqual(len(page.evaluate('f.calls.services')), 0)
+
 
     def test_native_selector_round_trip_only_persists_entry_id(self):
         page = self.page

@@ -27,7 +27,9 @@ type: custom:uninus-irrigation-card
 entry_id: "<場域的 Home Assistant 設定條目 ID>"
 ```
 
-從舊版升級時，保留原本的 `entry_id`（或重新選擇同一場域），並在 **重新設定**核對條目中實際儲存的模式、區域、輸出綁定及計時。舊卡片 YAML 的 `name`、`mode`、`shared_interval`、`shared_duration`、`zones` 不再生效，不會被自動匯入，可從卡片 YAML 移除。若要沿用只存在於舊卡片的值，請在 **重新設定**逐項核對後輸入。`uninus_irrigation_control.sync_field` 僅保留作為管理員相容動作，會取代場域設定，不是局部更新，也不是卡片或日常操作的設定入口。
+**卡片設定頁（管理員）**會在資訊框下方提供場域設定編輯器：場域名稱、模式、共用計時（連動模式）、各區域的名稱/電磁閥/馬達/間隔/持續時間，以及新增或移除區域。編輯器以整合現行快照為草案，不繼承舊 YAML；**只有按下「儲存」才會套用**（透過管理員專用 `sync_field`，與「重新設定」相同的驗證與重載路徑），且不會在預覽、開頁或刷新時寫入。非管理員看到的仍僅是場域選擇器；場域設定、場域清單和詳細快照只供管理員使用。若設定無效，儲存只會顯示內嵌錯誤並保留原草案，不會寫入。
+
+從舊版升級時，保留原本的 `entry_id`（或重新選擇同一場域），並在 **重新設定**（或上述卡片設定頁）核對條目中實際儲存的模式、區域、輸出綁定及計時。舊卡片 YAML 的 `name`、`mode`、`shared_interval`、`shared_duration`、`zones` 不再生效，不會被自動匯入，可從卡片 YAML 移除。若要沿用只存在於舊卡片的值，請在重新設定逐項核對後輸入。`uninus_irrigation_control.sync_field` 是管理員相容動作，會取代場域設定，不是局部更新；卡片編輯器以明確按下「儲存」的方式使用同一動作，原生「重新設定」仍是官方主入口。
 
 場域設定、場域清單和詳細快照（WebSocket `uninus_irrigation_control/list`、`uninus_irrigation_control/get`）只供管理員使用。一般使用者若有 Home Assistant 的實體控制權限，可用標準實體卡或 `switch.turn_on`／`switch.turn_off` 操作**整合建立的灑水開關**；自動化也應指向這些開關，不要直接切換底層電磁閥或馬達繼電器，否則會繞過整合的啟停順序。
 
