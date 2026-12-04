@@ -66,6 +66,9 @@
     .master-bar .l { font-size:10.5px; opacity:.85; font-weight:700; letter-spacing:1.5px; }
     .master-bar .v { font-size:16.5px; font-weight:800; margin-top:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
     .master-bar .master-ico { font-size:26px; flex:0 0 auto; }
+    .master-timer { text-align:center; flex:0 0 auto; font-variant-numeric:tabular-nums; }
+    .master-timer .t { font-size:24px; font-weight:800; letter-spacing:.5px; }
+    .master-timer .cap { font-size:9px; letter-spacing:1.5px; opacity:.85; margin-top:2px; text-transform:uppercase; }
     .linked-steps { display:flex; flex-direction:column; gap:7px; }
     .linked-step { display:grid; grid-template-columns:30px 1fr auto; align-items:center; gap:10px; border-radius:14px; padding:9px 11px; border:1px solid #e5eef5; background:#fdfefe; }
     .linked-step.done { background:#eefaf1; border-color:#c6e7cf; }
@@ -415,11 +418,25 @@
           ml.textContent = "場域連動開關";
           const mv = document.createElement("div");
           mv.className = "v";
-          mv.textContent = fieldOn ? "開啟 · 依序澆灌中" : "未啟動";
+          const currentZone = Array.isArray(snap.zones) ? snap.zones.find((z) => z.status === "active") : null;
+          mv.textContent = fieldOn ? (currentZone ? `${currentZone.name} · 依序澆灌中` : "開啟 · 依序澆灌中") : "未啟動";
           mt.appendChild(ml);
           mt.appendChild(mv);
           master.appendChild(mIco);
           master.appendChild(mt);
+          if (fieldOn && snap.remaining > 0) {
+            const mtWrap = document.createElement("div");
+            mtWrap.className = "master-timer";
+            const mtT = document.createElement("div");
+            mtT.className = "t";
+            mtT.textContent = fmt(snap.remaining);
+            const mtCap = document.createElement("div");
+            mtCap.className = "cap";
+            mtCap.textContent = snap.phase === "pause" ? "間隔倒數" : "持續倒數";
+            mtWrap.appendChild(mtT);
+            mtWrap.appendChild(mtCap);
+            master.appendChild(mtWrap);
+          }
           master.appendChild(mkDip(fieldOn, fieldSwitchId, "場域"));
           body.appendChild(master);
 
@@ -443,7 +460,7 @@
             const st = document.createElement("span");
             st.className = "st";
             if (status === "done") st.textContent = "已完成";
-            else if (status === "active") st.textContent = zone.remaining > 0 ? fmt(zone.remaining) : "進行中";
+            else if (status === "active") st.textContent = snap.remaining > 0 ? fmt(snap.remaining) : "進行中";
             else st.textContent = "待機";
             step.appendChild(num);
             step.appendChild(n);
