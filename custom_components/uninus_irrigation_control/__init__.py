@@ -6,6 +6,7 @@ Field/zone runtime is owned per config entry created by the card through the
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 
 import probatio
@@ -16,7 +17,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.config_validation import config_entry_only_config_schema
 
 from .const import DOMAIN
-from .frontend import async_ensure_card_resource
+from .frontend import _RESOURCE_LOCK, _async_ensure_card_resource_once, _async_remove_card_resource_locked, async_ensure_card_resource, clear_card_resource_removed, mark_card_resource_removed
 from .field_runtime import FieldRuntime
 from .zone import FieldConfig, ZoneDefinitionError, parse_field_config
 from .websocket import async_register_commands
@@ -97,6 +98,32 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
 
     await hass.config_entries.async_forward_entry_setups(entry, ["switch"])
     entry.async_on_unload(entry.add_update_listener(_update_listener))
+
+    # Config-entry setup runs again on a warm reinstall; component setup does
+    # not. Repair the shared Lovelace resource before reporting the entry as
+    # loaded (a single ensure pass, so it cannot delay setup for long).
+    clear_card_resource_removed(hass)
+    data = hass.data.setdefault(DOMAIN, {})
+    try:
+        async with data.setdefault(_RESOURCE_LOCK, asyncio.Lock()):
+            await _async_ensure_card_resource_once(hass)
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.info("Could not refresh the Lovelace card resource: %s", err)
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Remove our shared module once the last entry is permanently removed."""
+    data = hass.data.setdefault(DOMAIN, {})
+    async with data.setdefault(_RESOURCE_LOCK, asyncio.Lock()):
+        remaining = [other.entry_id for other in hass.config_entries.async_entries(DOMAIN) if other.entry_id != entry.entry_id]
+        if remaining:
+            return
+        mark_card_resource_removed(hass)
+        try:
+            removed = await _async_remove_card_resource_locked(hass)
+            _LOGGER.info("Removed %d UNiNUS card resource(s)", removed)
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.warning("Could not remove the Lovelace card resource: %s", err)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
