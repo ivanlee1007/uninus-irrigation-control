@@ -31,6 +31,7 @@
     .body { padding:14px; }
     .placeholder { padding:10px 8px 6px; text-align:center; color:#6a7f92; font-size:12px; line-height:1.7; }
     .note { text-align:center; color:#93a5b4; font-size:10.5px; padding:0 14px 14px; line-height:1.6; }
+    .sync-error { margin:0 14px 10px; padding:9px 11px; background:#fef2f2; border:1px solid #f1c6c2; border-radius:9px; font-size:11.5px; line-height:1.55; color:#b42318; font-weight:600; }
     .zones { display:flex; flex-direction:column; gap:6px; }
     .zone-row { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:9px 11px; background:#f7fafc; border:1px solid #e5edf3; border-radius:12px; }
     .zone-left { display:flex; flex-direction:column; gap:2px; min-width:0; }
@@ -137,6 +138,12 @@
       return document.createElement(EDITOR_TAG);
     }
 
+    constructor() {
+      super();
+      this._syncError = "";
+      this._lastSyncAttempt = 0;
+    }
+
     setConfig(config) {
       if (!config || typeof config !== "object") throw new Error("Card requires a config object");
       const next = clean(config);
@@ -167,20 +174,49 @@
       };
     }
 
+    _validateZones() {
+      const zones = this.config?.zones ?? [];
+      for (let i = 0; i < zones.length; i++) {
+        const z = zones[i];
+        if (!z || typeof z.valve !== "string" || !z.valve.trim()) {
+          return `第 ${i + 1} 區電磁閥 未設定實體`;
+        }
+      }
+      return "";
+    }
+
     _syncField() {
       const payload = this._syncPayload();
       if (!payload) {
         this._lastSynced = null;
+        this._syncError = "";
         return;
       }
       const key = JSON.stringify(payload);
-      if (key === this._lastSynced) return;
+      const invalid = this._validateZones();
+      if (invalid) {
+        // Invalid config: don't fire the service — show the problem in the
+        // card instead of a hard toast.
+        this._lastSynced = key;
+        this._lastSyncAttempt = Date.now();
+        this._syncError = invalid;
+        return;
+      }
+      if (key === this._lastSynced && !this._syncError) return; // already synced
+      if (this._syncError && Date.now() - this._lastSyncAttempt < 15000) return; // backoff after failure
       this._lastSynced = key;
+      this._lastSyncAttempt = Date.now();
+      this._syncError = "";
       if (!this._hass || !this._hass.callService) return;
       const payloadCopy = JSON.parse(JSON.stringify(payload));
-      this._hass.callService("uninus_irrigation_control", "sync_field", payloadCopy).catch((err) => {
-        console.warn("[uninus-irrigation] sync_field failed:", err);
-      });
+      this._hass.callService("uninus_irrigation_control", "sync_field", payloadCopy)
+        .then(() => {
+          this._syncError = "";
+        })
+        .catch((err) => {
+          console.warn("[uninus-irrigation] sync_field failed:", err);
+          this._syncError = `同步失敗：${err?.message || String(err)}`;
+        });
     }
 
     async _fetchSnapshot() {
@@ -253,6 +289,13 @@
 
       const body = document.createElement("div");
       body.className = "body";
+
+      if (this._syncError) {
+        const syncError = document.createElement("div");
+        syncError.className = "sync-error";
+        syncError.textContent = this._syncError;
+        body.appendChild(syncError);
+      }
 
       if (missingEntryId) {
         const hint = document.createElement("div");
