@@ -327,8 +327,17 @@
 
     set hass(hass) {
       this._hass = hass;
+      // Keep pickers wired to the latest hass without re-rendering: a full
+      // _render() would destroy any open entity-picker menu on every state tick.
+      this._syncPickers();
       if (this.config && !this.entries) this._loadEntries();
-      this._render();
+    }
+
+    _syncPickers() {
+      if (!this.shadowRoot) return;
+      this.shadowRoot.querySelectorAll("ha-entity-picker").forEach((picker) => {
+        picker.hass = this._hass;
+      });
     }
 
     get hass() {
