@@ -67,7 +67,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
             {
                 probatio.Required("entry_id"): str,
                 probatio.Required("name"): str,
-                probatio.Required("mode"): probatio.In(("independent", "linked")),
+                probatio.Required("mode"): probatio.In(("independent", "linked", "linked_independent")),
                 probatio.Required("zones"): list,
                 probatio.Optional("shared_interval"): int,
                 probatio.Optional("shared_duration"): int,

@@ -1,10 +1,10 @@
 # UNiNUS Irrigation Control
 
-Home Assistant 灑水控制系統 — 自動化 + Lovelace 卡片，適用於獨立模式與連動模式的場域（field）。
+Home Assistant 灑水控制系統 — 自動化 + Lovelace 卡片，適用於獨立、連動與連動-獨立計時三種模式的場域（field）。
 
 - 場域（field）：每張卡片只包含一個場域；卡片設定透過 HA 原生面板設定頁（卡片編輯模式）
 - 每區（zone）：電磁閥（必填）+ 馬達（選填）綁定、間隔/持續時間
-- 獨立模式：每區一個 `switch` 開關；連動模式：每場域一個 `switch` 開關
+- 獨立模式：每區一個 `switch` 開關；連動模式：每場域一個 `switch` 開關（依序澆灌、共用間隔/持續）；連動-獨立計時：每場域一個 `switch` 開關（依序澆灌，但每區使用自己的間隔/持續時間）
 - 安全順序：開 = 電磁閥確認開啟後再開馬達；關 = 馬達確認關閉後再關電磁閥
 - 卡片採 Playful Wave 灑水流程布局：連動模式放大目前區域、灑水／間隔倒數與本輪完成進度；窄卡直向排列，寬卡依可用空間自動換欄。獨立模式仍保留每區時間、回報與各自的開關。
 
@@ -16,7 +16,7 @@ Home Assistant 灑水控制系統 — 自動化 + Lovelace 卡片，適用於獨
 type: custom:uninus-irrigation-card
 entry_id: "01M8YCG4NAYX2Q9X6MSTS5AY2A"   # 條目 ID，見下方建立流程
 name: "第一場育苗區"
-mode: "independent"                  # independent | linked
+mode: "independent"                  # independent | linked | linked_independent
 # zones 由條目管理（後續版本加入區域編輯器；目前 zones 可透過 sync_field service 設定）
 shared_interval: 3600                # 秒，連動模式共用
 shared_duration: 90

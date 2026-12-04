@@ -5,7 +5,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-VALID_MODES = ("independent", "linked")
+LINKED_MODES = ("linked", "linked_independent")
+VALID_MODES = ("independent",) + LINKED_MODES
 
 _ENTITY_ID_RE = re.compile(r"^[a-z0-9_]+\.[a-z0-9_]+$")
 
@@ -42,10 +43,15 @@ class FieldConfig:
 
     field_id: str
     name: str
-    mode: str  # "independent" | "linked"
+    mode: str  # "independent" | "linked" | "linked_independent"
     zones: tuple[Zone, ...]
     shared_interval: int
     shared_duration: int
+
+    @property
+    def is_linked(self) -> bool:
+        """Linked modes share the sequential round logic (one switch per field)."""
+        return self.mode in LINKED_MODES
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -137,7 +143,7 @@ def parse_field_config(raw: Any) -> FieldConfig:
     if len(set(ids)) != len(ids):
         raise ZoneDefinitionError("區域 id 重複")
 
-    # Shared timing is only meaningful in linked mode; independent mode skips it.
+    # Shared timing is only meaningful in linked mode; other modes ignore it.
     if mode == "linked":
         shared_interval = _require_non_negative_int(raw.get("shared_interval"), "共用間隔時間")
         shared_duration = _require_non_negative_int(raw.get("shared_duration"), "共用持續時間")

@@ -13,11 +13,11 @@
         },
         "mode": {
           "name": "Mode",
-          "description": "independent or linked"
+          "description": "independent, linked (shared timing) or linked_independent (sequential with per-zone timing)"
         },
         "zones": {
           "name": "Zones",
-          "description": "Zones in order (independent mode per-zone timing; linked mode shared)"
+          "description": "Zones in order (independent mode per-zone timing; linked mode shared timing; linked_independent = sequential with per-zone timing)"
         },
         "shared_interval": {
           "name": "Shared interval (seconds)"

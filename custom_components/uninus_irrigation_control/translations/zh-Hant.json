@@ -13,11 +13,11 @@
         },
         "mode": {
           "name": "模式",
-          "description": "independent（獨立）或 linked（連動）"
+          "description": "independent（獨立）、linked（連動，共用時間）或 linked_independent（連動-獨立計時，每區各自時間）"
         },
         "zones": {
           "name": "區域",
-          "description": "區域清單（獨立模式每區計時；連動模式共用）"
+          "description": "區域清單（獨立模式每區計時；連動模式共用時間；連動-獨立計時＝區域依序澆灌，每區各自計時）"
         },
         "shared_interval": {
           "name": "共用間隔時間（秒）"

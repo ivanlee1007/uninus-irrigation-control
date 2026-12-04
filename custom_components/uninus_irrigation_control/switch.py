@@ -28,7 +28,7 @@ async def async_setup_entry(
         runtimes[config.field_id] = runtime
 
     entities: list[SwitchEntity] = []
-    if config.mode == "linked":
+    if config.is_linked:
         entities.append(IrrigationFieldSwitch(runtime))
     else:
         for zone in config.zones:

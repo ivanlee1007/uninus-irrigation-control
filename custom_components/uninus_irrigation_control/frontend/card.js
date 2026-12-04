@@ -198,6 +198,24 @@
 
   const escapeHTML = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
+  const LINKED_MODES = ["linked", "linked_independent"];
+  const MODE_LABEL = { independent: "獨立模式", linked: "連動模式", linked_independent: "連動-獨立計時" };
+  const isLinkedMode = (mode) => LINKED_MODES.includes(mode);
+  const isPerZoneTimingMode = (mode) => mode === "linked_independent";
+
+  function timingTotals(snap, mode) {
+    const phase = snap?.phase;
+    if (phase !== "watering" && phase !== "pause") return { total: 0, remaining: 0 };
+    const remaining = Number(snap?.remaining) || 0;
+    if (isPerZoneTimingMode(mode)) {
+      const zone = (snap?.zones ?? []).find((z) => z.id === snap?.current_zone_id);
+      const total = phase === "watering" ? (Number(zone?.duration) || 0) : (Number(zone?.interval) || 0);
+      return { total, remaining };
+    }
+    const total = phase === "watering" ? (Number(snap?.shared_duration) || 0) : (Number(snap?.shared_interval) || 0);
+    return { total, remaining };
+  }
+
   function cleanZone(zone, fallbackName, index) {
     const z = zone && typeof zone === "object" ? zone : {};
     const interval = Number(z.interval);
@@ -220,7 +238,7 @@
       type: "custom:uninus-irrigation-card",
       entry_id: typeof value?.entry_id === "string" ? value.entry_id.trim() : "",
       name: typeof value?.name === "string" && value.name.trim() ? value.name.trim() : "第一場育苗區",
-      mode: value?.mode === "linked" ? "linked" : "independent",
+      mode: isLinkedMode(value?.mode) ? value.mode : "independent",
       zones: zones.map((z, i) => cleanZone(z, `區域 ${i + 1}`, i)),
       shared_interval: Number.isFinite(interval) && interval >= 0 ? Math.round(interval) : 3600,
       shared_duration: Number.isFinite(duration) && duration >= 0 ? Math.round(duration) : 90,
@@ -308,14 +326,17 @@
 
     _syncPayload() {
       if (!this.config.entry_id) return null;
-      return {
+      const payload = {
         entry_id: this.config.entry_id,
         name: this.config.name,
         mode: this.config.mode,
         zones: this.config.zones.map((z) => ({ ...z })),
-        shared_interval: this.config.shared_interval,
-        shared_duration: this.config.shared_duration,
       };
+      if (this.config.mode === "linked") {
+        payload.shared_interval = this.config.shared_interval;
+        payload.shared_duration = this.config.shared_duration;
+      }
+      return payload;
     }
 
     _validateZones() {
@@ -423,10 +444,7 @@
     }
 
     _patchCountdownFill(snap) {
-      const phase = snap?.phase;
-      const timingPhase = phase === "watering" || phase === "pause";
-      const total = phase === "watering" ? snap.shared_duration : phase === "pause" ? snap.shared_interval : 0;
-      const remaining = timingPhase ? Number(snap.remaining) || 0 : 0;
+      const { total, remaining } = timingTotals(snap, snap?.mode || this.config?.mode);
       this.querySelectorAll("[data-countdown-fill]").forEach((fill) => {
         const pct = total > 0 ? Math.min(100, Math.max(0, (remaining / total) * 100)) : 0;
         fill.style.width = pct + "%";
@@ -443,7 +461,7 @@
       if (!config) return;
       const name = config.name;
       const mode = snap?.mode || config.mode;
-      const modeLabel = mode === "linked" ? "連動模式" : "獨立模式";
+      const modeLabel = MODE_LABEL[mode] || "獨立模式";
       const missingEntryId = !config.entry_id;
       const hass = this._hass;
 
@@ -494,7 +512,7 @@
       if (missingEntryId) {
         live.textContent = "未設定場域";
       } else if (snap) {
-        if (mode === "linked") {
+        if (isLinkedMode(mode)) {
           live.textContent = snap.enabled ? (snap.phase === "idle" ? "啟動中" : PHASE_LABEL[snap.phase] || "狀態未確認") : "閒置";
         } else {
           const zones = snap.zones || [];
@@ -564,7 +582,7 @@
         hint.textContent = "請先在卡片設定中選擇要顯示的場域（entry）。場域需要先在「設定 → 裝置與服務 → UNiNUS Irrigation Control」建立。";
         body.appendChild(hint);
       } else if (snap && Array.isArray(snap.zones)) {
-        if (mode === "linked") {
+        if (isLinkedMode(mode)) {
           const fieldSwitchId = snap.switch_entity_id;
           const fieldOn = hass?.states?.[fieldSwitchId]?.state === "on";
           const zones = snap.zones;
@@ -596,8 +614,14 @@
           if (timing) value.dataset.timer = "field";
           mst.append(value, el("div", "cap", cap));
           const shared = el("div", "step-note");
-          shared.append(setting("共用間隔", fmt(snap.shared_interval ?? config.shared_interval)),
-            setting("共用持續", fmt(snap.shared_duration ?? config.shared_duration)));
+          if (isPerZoneTimingMode(mode)) {
+            const activeZone = zones.find((zone) => zone.id === snap.current_zone_id);
+            shared.append(setting("本區間隔", activeZone ? fmt(activeZone.interval) : "—"),
+              setting("本區持續", activeZone ? fmt(activeZone.duration) : "—"));
+          } else {
+            shared.append(setting("共用間隔", fmt(snap.shared_interval ?? config.shared_interval)),
+              setting("共用持續", fmt(snap.shared_duration ?? config.shared_duration)));
+          }
           master.append(desc, mst, mkDip(fieldOn, fieldSwitchId, "場域"), shared);
           if (zones.length) {
             const rail = el("div", "countdown-bar");
@@ -606,10 +630,7 @@
             rail.setAttribute("role", "progressbar");
             rail.setAttribute("aria-label", "本區倒數進度");
             rail.setAttribute("aria-valuemin", "0");
-            const timingPhase = phase === "watering" || phase === "pause";
-            const total = phase === "watering" ? snap.shared_duration
-              : phase === "pause" ? snap.shared_interval : 0;
-            const remaining = timingPhase ? Number(snap.remaining) || 0 : 0;
+            const { total, remaining } = timingTotals(snap, mode);
             rail.setAttribute("aria-valuemax", String(total > 0 ? total : 1));
             rail.setAttribute("aria-valuenow", String(remaining));
             const pct = total > 0 ? Math.min(100, Math.max(0, (remaining / total) * 100)) : 0;
@@ -923,13 +944,14 @@
 
     _zonesMarkup() {
       const zones = this.config?.zones ?? [];
-      const linked = this.config?.mode === "linked";
+      const linkedShared = this.config?.mode === "linked";
+      const linkedLike = isLinkedMode(this.config?.mode);
       if (!zones.length) return `<div class="empty">尚未設定區域（可點下方「＋ 新增區域」）</div>`;
       return zones.map((zone, index) => {
-        const headAction = linked
+        const headAction = linkedLike
           ? `<button data-action="up" data-index="${index}" ${index === 0 ? "disabled" : ""} aria-label="上移">↑</button><button data-action="down" data-index="${index}" ${index === zones.length - 1 ? "disabled" : ""} aria-label="下移">↓</button>`
           : "";
-        const timeField = linked
+        const timeField = linkedShared
           ? `<div class="field"><label>區域持續時間（秒）</label><input type="number" min="0" step="10" data-field="duration" data-index="${index}" value="${escapeHTML(zone.duration)}"></div>`
           : `<div class="field"><label>間隔（秒）</label><input type="number" min="0" step="60" data-field="interval" data-index="${index}" value="${escapeHTML(zone.interval)}"></div><div class="field"><label>持續時間（秒）</label><input type="number" min="0" step="10" data-field="duration" data-index="${index}" value="${escapeHTML(zone.duration)}"></div>`;
         return `<div class="zone-card">
@@ -965,7 +987,7 @@
         this.shadowRoot.innerHTML = `<style>${EDITOR_STYLES}</style><section class="editor"><h2>UNiNUS Irrigation 卡片</h2><div class="notice">正在讀取場域清單…</div></section>`;
         return;
       }
-      const linked = config.mode === "linked";
+      const linkedShared = config.mode === "linked";
       this.shadowRoot.innerHTML = `<style>${EDITOR_STYLES}</style><section class="editor">
         <h2>UNiNUS Irrigation 卡片</h2>
         <div class="notice">場域由「設定 → 裝置與服務 → UNiNUS Irrigation Control」建立。此處只設定卡片顯示的資訊、每區的閥門/馬達綁定與計時。</div>
@@ -973,9 +995,10 @@
         <div class="field"><label>場域名稱</label><input type="text" data-field="name" value="${escapeHTML(config.name)}"></div>
         <div class="field"><label>模式</label><select data-field="mode">
           <option value="independent"${config.mode === "independent" ? " selected" : ""}>獨立模式（每區獨立計時）</option>
-          <option value="linked"${linked ? " selected" : ""}>連動模式（區域依序澆灌，共用間隔/時間）</option>
+          <option value="linked"${linkedShared ? " selected" : ""}>連動模式（區域依序澆灌，共用間隔/時間）</option>
+          <option value="linked_independent"${config.mode === "linked_independent" ? " selected" : ""}>連動-獨立計時（區域依序澆灌，每區自訂間隔/持續）</option>
         </select></div>
-        ${linked ? `<div class="grid-2">
+        ${linkedShared ? `<div class="grid-2">
           <div class="field"><label>共用間隔（秒）</label><input type="number" min="0" step="60" data-field="shared_interval" value="${escapeHTML(config.shared_interval)}"></div>
           <div class="field"><label>共用持續時間（秒）</label><input type="number" min="0" step="10" data-field="shared_duration" value="${escapeHTML(config.shared_duration)}"></div>
         </div>` : ""}
@@ -1068,7 +1091,7 @@
     window.customCards.push({
       type: "uninus-irrigation-card",
       name: "UNiNUS Irrigation",
-      description: "獨立/連動模式的場域灑水控制：即時狀態、倒數、閥門/馬達徽章，含自訂場域配置器。",
+      description: "獨立/連動/連動-獨立計時模式的場域灑水控制：即時狀態、倒數、閥門/馬達徽章，含自訂場域配置器。",
       preview: false,
     });
   }

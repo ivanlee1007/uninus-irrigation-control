@@ -79,7 +79,7 @@ class FieldRuntime:
 
     async def load_persisted(self) -> None:
         data = await self.store.async_load() or {}
-        if self.config.mode == "linked":
+        if self.config.is_linked:
             linked = data.get("field") or {}
             self.enabled = bool(linked.get("enabled"))
             self.phase = linked.get("phase") or IDLE
@@ -97,7 +97,7 @@ class FieldRuntime:
 
     async def persist(self) -> None:
         data: dict = {}
-        if self.config.mode == "linked":
+        if self.config.is_linked:
             data["field"] = {
                 "enabled": self.enabled,
                 "phase": self.phase,
@@ -122,7 +122,7 @@ class FieldRuntime:
         return self.zone_states[zone_id]
 
     def snapshot(self) -> dict:
-        if self.config.mode == "linked":
+        if self.config.is_linked:
             zones = []
             for z in self.config.zones:
                 status = "pending"
@@ -132,15 +132,15 @@ class FieldRuntime:
                         status = "active"
                 zones.append({**self._zone_state(z), "status": status})
             return {
-                "mode": "linked",
+                "mode": self.config.mode,
                 "field_id": self.config.field_id,
                 "name": self.config.name,
                 "enabled": self.enabled,
                 "phase": self.phase,
                 "remaining": self.remaining,
                 "current_zone_id": self.current_zone_id,
-                "shared_interval": self.config.shared_interval,
-                "shared_duration": self.config.shared_duration,
+                "shared_interval": self.config.shared_interval if self.config.mode == "linked" else None,
+                "shared_duration": self.config.shared_duration if self.config.mode == "linked" else None,
                 "switch_entity_id": getattr(self._entities.get("__field__"), "entity_id", None),
                 "zones": zones,
             }
@@ -185,7 +185,7 @@ class FieldRuntime:
 
     def _entity_for(self, zone_id: str):
         # Independent mode: one switch per zone. Linked mode: one switch per field.
-        if self.config.mode == "linked":
+        if self.config.is_linked:
             return self._entities.get("__field__")
         return self._entities.get(zone_id)
 
@@ -230,28 +230,28 @@ class FieldRuntime:
 
     def _cycle_state(self, zone: Zone):
         # Independent mode: per-zone state. Linked mode: the field itself is the state.
-        if self.config.mode == "linked":
+        if self.config.is_linked:
             return self
         return self.zone_states[zone.id]
 
     async def _sleep(self, zone: Zone, seconds: int) -> None:
         st = self._cycle_state(zone)
         remaining = seconds
-        key = "__field__" if self.config.mode == "linked" else zone.id
+        key = "__field__" if self.config.is_linked else zone.id
         while remaining > 0 and st.enabled:
             st.remaining = remaining
             self._refresh(key)
             await asyncio.sleep(1)
             remaining -= 1
         st.remaining = 0
-        if self.config.mode == "linked":
+        if self.config.is_linked:
             self._refresh(key)
 
     async def _pause_loop(self, zone: Zone, seconds: int) -> None:
         st = self._cycle_state(zone)
         remaining = seconds
         st.phase = PAUSE
-        key = "__field__" if self.config.mode == "linked" else zone.id
+        key = "__field__" if self.config.is_linked else zone.id
         while remaining > 0 and st.enabled:
             st.remaining = remaining
             self._refresh(key)
@@ -260,14 +260,14 @@ class FieldRuntime:
         st.remaining = 0
 
     async def _run_zone_cycle(self, zone: Zone, duration: int) -> bool:
-        if self.config.mode == "linked":
+        if self.config.is_linked:
             self.current_zone_id = zone.id
         st = self._cycle_state(zone)
         try:
             # 1. valve on
             st.phase = VALVE_OPENING
             st.remaining = 0
-            if self.config.mode == "linked":
+            if self.config.is_linked:
                 self._refresh("__field__")
             await self.persist()
             if not await self._turn_on(zone.valve, VALVE_WAIT_TIMEOUT):
@@ -301,7 +301,7 @@ class FieldRuntime:
             # 5. valve off
             st.phase = VALVE_CLOSING
             st.remaining = 0
-            if self.config.mode == "linked":
+            if self.config.is_linked:
                 self._refresh("__field__")
             await self.persist()
             await self._turn_off(zone.valve, VALVE_OFF_TIMEOUT)
@@ -340,7 +340,6 @@ class FieldRuntime:
             st.remaining = 0
 
     async def _run_linked(self) -> None:
-        interval, duration = self.config.shared_interval, self.config.shared_duration
         self.enabled = True  # task entry marker; set in enable()
         try:
             while self.enabled:
@@ -348,6 +347,7 @@ class FieldRuntime:
                 for zone in self.config.zones:
                     if not self.enabled:
                         return
+                    interval, duration = self._effective_seconds(zone)
                     completed = await self._run_zone_cycle(zone, duration)
                     if not self.enabled:
                         return
@@ -394,7 +394,7 @@ class FieldRuntime:
         zone = next((z for z in self.config.zones if z.id == zone_id), None)
         if zone is None:
             raise ValueError(f"unknown zone: {zone_id}")
-        if self.config.mode == "linked":
+        if self.config.is_linked:
             return  # linked mode: field switch only
         self.zone_states[zone_id].enabled = True
         self.zone_states[zone_id].phase = IDLE
@@ -413,7 +413,7 @@ class FieldRuntime:
         await self.persist()
 
     async def enable_field(self) -> None:
-        if self.config.mode != "linked":
+        if not self.config.is_linked:
             raise ValueError("enable_field only valid in linked mode")
         self.enabled = True
         self.phase = IDLE
@@ -423,7 +423,7 @@ class FieldRuntime:
         await self.persist()
 
     async def disable_field(self) -> None:
-        if self.config.mode != "linked":
+        if not self.config.is_linked:
             raise ValueError("disable_field only valid in linked mode")
         self.enabled = False
         self.phase = IDLE
@@ -436,7 +436,7 @@ class FieldRuntime:
     async def resume_after_restart(self) -> None:
         """Resume persisted state. Physical state is re-checked inside the FSM."""
         await self.load_persisted()
-        if self.config.mode == "linked":
+        if self.config.is_linked:
             if self.enabled:
                 self._start_linked_task()
             return

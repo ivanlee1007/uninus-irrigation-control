@@ -21,9 +21,10 @@ sync_field:
           options:
             - independent
             - linked
+            - linked_independent
     zones:
       name: "Zones"
-      description: "Zones in order (independent mode: per-zone timing; linked mode: shared)"
+      description: "Zones in order (independent mode: per-zone timing; linked mode: shared; linked_independent mode: sequential with per-zone timing)"
       required: true
       # zones is passed as a JSON list of zone objects
     shared_interval:
