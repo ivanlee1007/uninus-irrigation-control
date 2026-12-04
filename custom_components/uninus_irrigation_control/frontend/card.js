@@ -182,6 +182,19 @@
       this._lastSyncAttempt = 0;
     }
 
+    connectedCallback() {
+      // Periodic refresh keeps the card alive across transient WebSocket
+      // failures (e.g. right after HA startup) even when nothing ticks.
+      this._refreshTimer = setInterval(() => {
+        if (this.config && this.config.entry_id) this._refresh();
+      }, 10000);
+    }
+
+    disconnectedCallback() {
+      if (this._refreshTimer) clearInterval(this._refreshTimer);
+      this._refreshTimer = null;
+    }
+
     setConfig(config) {
       if (!config || typeof config !== "object") throw new Error("Card requires a config object");
       const next = clean(config);
