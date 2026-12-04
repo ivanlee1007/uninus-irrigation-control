@@ -86,7 +86,7 @@ class NativePhase2(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(await async_setup_component(hass, DOMAIN, {}))
         await hass.async_start()
         self.module = sys.modules[f"custom_components.{DOMAIN}"]
-        self.assertEqual(Path(self.module.__file__).resolve(), copied / "__init__.py")
+        self.assertEqual(Path(self.module.__file__).resolve(), (copied / "__init__.py").resolve())
         for object_id in ("fixture_w", "fixture_e", "fixture_p", "fixture_new"):
             row = er.async_get(hass).async_get_or_create("switch", "fixture", object_id, suggested_object_id=object_id)
             self.assertEqual(row.entity_id, f"switch.{object_id}")
