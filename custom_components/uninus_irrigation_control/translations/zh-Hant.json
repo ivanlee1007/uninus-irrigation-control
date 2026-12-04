@@ -4,9 +4,9 @@
       "name": "同步場域",
       "description": "發布卡片的場域/區設定到本整合",
       "fields": {
-        "field_id": {
-          "name": "場域 ID",
-          "description": "卡片場域的穩定識別碼"
+        "entry_id": {
+          "name": "條目 ID",
+          "description": "目標條目 ID（從設定 → 裝置與服務 → UNiNUS Irrigation Control，條目選單 → 複製條目 ID）"
         },
         "name": {
           "name": "場域名稱"

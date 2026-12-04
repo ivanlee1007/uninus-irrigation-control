@@ -4,9 +4,9 @@
       "name": "Sync field",
       "description": "Publish the card's field/zone configuration to this integration",
       "fields": {
-        "field_id": {
-          "name": "Field ID",
-          "description": "Stable identifier of the card's field"
+        "entry_id": {
+          "name": "Entry ID",
+          "description": "Target config entry ID (copy from Settings → Devices & Services → UNiNUS Irrigation Control, entry menu → Copy entry ID)"
         },
         "name": {
           "name": "Field name"
