@@ -28,20 +28,58 @@
     .hero-meta { display:flex; gap:8px; margin-top:10px; position:relative; z-index:1; flex-wrap:wrap; }
     .pill { background:rgba(255,255,255,.22); border:1px solid rgba(255,255,255,.38); border-radius:999px; padding:4px 11px; font-size:11.5px; font-weight:700; }
     .pill.live { background:#fff; color:#01579b; border-color:#fff; }
-    .body { padding:14px; }
+    .body { padding:12px 14px 14px; }
     .placeholder { padding:10px 8px 6px; text-align:center; color:#6a7f92; font-size:12px; line-height:1.7; }
-    .note { text-align:center; color:#93a5b4; font-size:10.5px; padding:0 14px 14px; line-height:1.6; }
-    .sync-error { margin:0 14px 10px; padding:9px 11px; background:#fef2f2; border:1px solid #f1c6c2; border-radius:9px; font-size:11.5px; line-height:1.55; color:#b42318; font-weight:600; }
-    .zones { display:flex; flex-direction:column; gap:6px; }
-    .zone-row { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:9px 11px; background:#f7fafc; border:1px solid #e5edf3; border-radius:12px; }
-    .zone-left { display:flex; flex-direction:column; gap:2px; min-width:0; }
-    .zone-name { font-size:14px; font-weight:700; color:#14283a; }
-    .zone-phase { font-size:11px; color:#6a7f92; }
-    .badges { display:flex; gap:6px; flex:0 0 auto; }
-    .badge { font-size:10.5px; font-weight:700; padding:3px 9px; border-radius:999px; border:1px solid #d8e2ea; color:#7a8d9e; background:#eef3f7; }
-    .badge.on { background:#26a69a; border-color:#26a69a; color:#fff; }
-    .badge.off { background:#eef3f7; border-color:#d8e2ea; color:#7a8d9e; }
-    @media (max-width:420px) { .zone-row { flex-direction:column; align-items:flex-start; } .badges { align-self:stretch; } }
+    .note { text-align:center; color:#93a5b4; font-size:10.5px; padding:12px 14px 14px; line-height:1.6; }
+    .sync-error { margin:0 0 10px; padding:9px 11px; background:#fef2f2; border:1px solid #f1c6c2; border-radius:9px; font-size:11.5px; line-height:1.55; color:#b42318; font-weight:600; }
+    .zones { display:flex; flex-direction:column; gap:11px; }
+    .zone { border-radius:18px; border:1px solid #e5eef5; background:linear-gradient(180deg,#ffffff,#f6fafd); padding:13px 14px; transition:transform .2s, box-shadow .2s, border-color .2s, background .2s; }
+    .zone:hover { transform:translateY(-1px); box-shadow:0 6px 18px rgba(11,58,92,.10); }
+    .zone.is-watering { border-color:#bfe4d2; box-shadow:0 8px 22px rgba(26,120,80,.13); background:linear-gradient(180deg,#f3fcf8,#eef8f1); }
+    .zone-head { display:flex; align-items:center; gap:10px; }
+    .z-ico { width:44px; height:44px; border-radius:14px; background:linear-gradient(135deg,#e3f2fd,#d7eefb); display:flex; align-items:center; justify-content:center; font-size:22px; flex:0 0 auto; }
+    .zone.is-watering .z-ico { background:linear-gradient(135deg,#d9f6e8,#c9f0dd); animation:bob 1.5s ease-in-out infinite; }
+    @keyframes bob { 50% { transform:translateY(-5px); } }
+    .z-name-wrap { flex:1; min-width:0; }
+    .z-name { font-size:15.5px; font-weight:800; color:#0b3a5c; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .z-sub { font-size:11px; color:#6a7f92; margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .z-timer { text-align:right; font-variant-numeric:tabular-nums; flex:0 0 auto; }
+    .z-timer .t { font-size:22px; font-weight:800; color:#0b3a5c; letter-spacing:.5px; }
+    .zone.is-watering .z-timer .t { color:#147a44; }
+    .z-timer .cap { font-size:9.5px; letter-spacing:1.5px; color:#93a5b4; text-transform:uppercase; margin-top:2px; }
+    .z-meta { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:11px; }
+    .z-meta .m { background:#eef6fb; border:1px solid #dcebf5; border-radius:12px; padding:8px 10px; }
+    .z-meta .m .k { font-size:10px; font-weight:700; letter-spacing:1.5px; color:#6a7f92; }
+    .z-meta .m .v { font-size:14.5px; font-weight:800; color:#0b3a5c; margin-top:3px; font-variant-numeric:tabular-nums; }
+    .z-foot { display:flex; align-items:center; gap:10px; margin-top:11px; }
+    .badges { display:flex; gap:5px; flex-wrap:wrap; flex:1; }
+    .badge { font-size:10.5px; font-weight:700; padding:4px 9px; border-radius:999px; background:#f0f4f8; color:#7d8fa0; }
+    .badge.on { background:#d9f6e8; color:#147a44; }
+    .dip { width:62px; height:32px; border-radius:999px; border:0; cursor:pointer; position:relative; background:#b8c3cd; transition:background .25s; box-shadow:inset 0 2px 5px rgba(0,0,0,.18); flex:0 0 auto; }
+    .dip.on { background:linear-gradient(135deg,#00acc1,#0288d1); }
+    .dip .knob { position:absolute; top:3px; left:3px; width:26px; height:26px; border-radius:50%; background:#fff; transition:left .25s; box-shadow:0 2px 6px rgba(0,0,0,.28); }
+    .dip.on .knob { left:33px; }
+    .dip:disabled { opacity:.4; cursor:not-allowed; }
+    @media (max-width:420px) { .z-meta { grid-template-columns:1fr; } .z-timer .t { font-size:19px; } }
+    .master-bar { margin:0 0 11px; border-radius:16px; background:linear-gradient(135deg,#0b3a5c,#01579b); color:#fff; padding:12px 14px; display:flex; align-items:center; gap:12px; }
+    .master-bar .mt { flex:1; min-width:0; }
+    .master-bar .l { font-size:10.5px; opacity:.85; font-weight:700; letter-spacing:1.5px; }
+    .master-bar .v { font-size:16.5px; font-weight:800; margin-top:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .master-bar .master-ico { font-size:26px; flex:0 0 auto; }
+    .linked-steps { display:flex; flex-direction:column; gap:7px; }
+    .linked-step { display:grid; grid-template-columns:30px 1fr auto; align-items:center; gap:10px; border-radius:14px; padding:9px 11px; border:1px solid #e5eef5; background:#fdfefe; }
+    .linked-step.done { background:#eefaf1; border-color:#c6e7cf; }
+    .linked-step.active { background:linear-gradient(135deg,#fdf0d7,#fce8c5); border-color:#f5d9a5; box-shadow:0 4px 12px rgba(180,140,40,.16); }
+    .linked-step .num { width:26px; height:26px; border-radius:9px; background:#e5eef5; color:#6a7f92; font-size:11px; font-weight:800; display:flex; align-items:center; justify-content:center; }
+    .linked-step.done .num { background:#1b8a50; color:#fff; }
+    .linked-step.active .num { background:#e08a00; color:#fff; }
+    .linked-step .st { font-size:11px; font-weight:800; color:#6a7f92; text-align:right; font-variant-numeric:tabular-nums; }
+    .linked-step.active .st { color:#b36800; }
+    .linked-step.done .st { color:#1b8a50; }
+    .linked-step .n { font-size:13.5px; font-weight:700; color:#0b3a5c; }
+    .linked-step .n small { display:block; font-size:10.5px; color:#6a7f92; font-weight:500; margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .step-note { margin-top:11px; display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+    @media (max-width:420px) { .step-note { grid-template-columns:1fr; } }
   `;
 
   const EDITOR_STYLES = `
@@ -250,12 +288,24 @@
       const modeLabel = mode === "linked" ? "連動模式" : "獨立模式";
       const modeMode = mode === "linked" ? "依序澆灌" : "各區獨立";
       const missingEntryId = !config.entry_id;
+      const hass = this._hass;
+
+      const fmt = (s) => {
+        s = Math.max(0, Math.round(Number(s) || 0));
+        return String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0");
+      };
+      const fmtInterval = (s) => {
+        s = Math.max(0, Math.round(Number(s) || 0));
+        return s >= 60 ? `${Math.round(s / 60)} 分` : `${s} 秒`;
+      };
+
       const style = document.createElement("style");
       style.textContent = STYLES;
 
       const card = document.createElement("div");
       card.className = "card";
 
+      // ── Hero ────────────────────────────────────────────────────────────
       const hero = document.createElement("div");
       hero.className = "hero";
       const kicker = document.createElement("div");
@@ -266,13 +316,13 @@
       title.textContent = name;
       const meta = document.createElement("div");
       meta.className = "hero-meta";
-
       const live = document.createElement("span");
       live.className = "pill live";
       if (missingEntryId) {
         live.textContent = "未設定場域";
       } else if (snap) {
-        live.textContent = snap.enabled ? `澆灌中 · ${PHASE_LABEL[snap.phase] || snap.phase}` : "閒置";
+        const isOn = mode === "linked" ? !!snap.enabled : snap.zones.some((z) => z.enabled);
+        live.textContent = isOn ? `澆灌中 · ${PHASE_LABEL[snap.phase] || snap.phase || "澆灌中"}` : "閒置";
       } else if (this._lastError) {
         live.textContent = "狀態載入失敗";
       } else {
@@ -286,9 +336,9 @@
       hero.appendChild(kicker);
       hero.appendChild(title);
       hero.appendChild(meta);
-
       card.appendChild(hero);
 
+      // ── Body ────────────────────────────────────────────────────────────
       const body = document.createElement("div");
       body.className = "body";
 
@@ -299,44 +349,206 @@
         body.appendChild(syncError);
       }
 
+      const mkDip = (isOn, entityId, zoneLabel) => {
+        const dip = document.createElement("button");
+        dip.className = "dip" + (isOn ? " on" : "");
+        dip.type = "button";
+        dip.setAttribute("aria-label", `${zoneLabel} 開關`);
+        dip.disabled = !entityId;
+        const knob = document.createElement("span");
+        knob.className = "knob";
+        dip.appendChild(knob);
+        if (entityId && hass) {
+          dip.addEventListener("click", () => {
+            const st = hass.states[entityId]?.state;
+            const willOn = st !== "on";
+            hass.callService("switch", willOn ? "turn_on" : "turn_off", { entity_id: entityId })
+              .catch((err) => console.warn("[uninus-irrigation] switch toggle failed:", err));
+          });
+        }
+        return dip;
+      };
+
       if (missingEntryId) {
         const hint = document.createElement("div");
         hint.className = "placeholder";
         hint.textContent = "請先在卡片設定中選擇要顯示的場域（entry）。場域需要先在「設定 → 裝置與服務 → UNiNUS Irrigation Control」建立。";
         body.appendChild(hint);
       } else if (snap && Array.isArray(snap.zones)) {
-        const list = document.createElement("div");
-        list.className = "zones";
-        for (const zone of snap.zones) {
-          const row = document.createElement("div");
-          row.className = "zone-row";
-          const left = document.createElement("div");
-          left.className = "zone-left";
-          const zname = document.createElement("span");
-          zname.className = "zone-name";
-          zname.textContent = zone.name;
-          const phase = document.createElement("span");
-          phase.className = "zone-phase";
-          phase.textContent = zone.enabled ? `${PHASE_LABEL[zone.phase] || zone.phase}${zone.remaining ? " · " + zone.remaining + "s" : ""}` : "閒置";
-          left.appendChild(zname);
-          left.appendChild(phase);
-          const badges = document.createElement("div");
-          badges.className = "badges";
-          const valve = document.createElement("span");
-          valve.className = "badge " + (zone.valve_on ? "on" : "off");
-          valve.textContent = "閥門";
-          badges.appendChild(valve);
-          if (zone.motor_bound) {
-            const motor = document.createElement("span");
-            motor.className = "badge " + (zone.motor_on ? "on" : "off");
-            motor.textContent = "馬達";
-            badges.appendChild(motor);
+        if (mode === "linked") {
+          // ── Linked mode: master bar + ordered steps ──
+          const fieldSwitchId = snap.switch_entity_id;
+          const fieldState = fieldSwitchId ? hass?.states?.[fieldSwitchId]?.state : undefined;
+          const fieldOn = fieldState === "on";
+          const master = document.createElement("div");
+          master.className = "master-bar";
+          const mIco = document.createElement("div");
+          mIco.className = "master-ico";
+          mIco.textContent = "🌀";
+          const mt = document.createElement("div");
+          mt.className = "mt";
+          const ml = document.createElement("div");
+          ml.className = "l";
+          ml.textContent = "場域連動開關";
+          const mv = document.createElement("div");
+          mv.className = "v";
+          mv.textContent = fieldOn ? "開啟 · 依序澆灌中" : "未啟動";
+          mt.appendChild(ml);
+          mt.appendChild(mv);
+          master.appendChild(mIco);
+          master.appendChild(mt);
+          master.appendChild(mkDip(fieldOn, fieldSwitchId, "場域"));
+          body.appendChild(master);
+
+          const steps = document.createElement("div");
+          steps.className = "linked-steps";
+          snap.zones.forEach((zone, i) => {
+            const step = document.createElement("div");
+            const status = zone.status || "pending";
+            step.className = "linked-step" + (status === "done" ? " done" : status === "active" ? " active" : "");
+            const num = document.createElement("span");
+            num.className = "num";
+            num.textContent = status === "done" ? "✓" : String(i + 1);
+            const n = document.createElement("div");
+            n.className = "n";
+            n.textContent = zone.name;
+            const sub = document.createElement("small");
+            const valveTxt = zone.valve_on ? "電磁閥 ✓" : "電磁閥 …";
+            const motorTxt = zone.motor_bound ? (zone.motor_on ? "馬達 ✓" : "馬達 …") : "馬達未綁定";
+            sub.textContent = `${valveTxt} · ${motorTxt}`;
+            n.appendChild(sub);
+            const st = document.createElement("span");
+            st.className = "st";
+            if (status === "done") st.textContent = "已完成";
+            else if (status === "active") st.textContent = zone.remaining > 0 ? fmt(zone.remaining) : "進行中";
+            else st.textContent = "待機";
+            step.appendChild(num);
+            step.appendChild(n);
+            step.appendChild(st);
+            steps.appendChild(step);
+          });
+          body.appendChild(steps);
+
+          const meta = document.createElement("div");
+          meta.className = "step-note";
+          const mkMeta = (label, value) => {
+            const m = document.createElement("div");
+            m.className = "m";
+            const k = document.createElement("div");
+            k.className = "k";
+            k.textContent = label;
+            const v = document.createElement("div");
+            v.className = "v";
+            v.textContent = value;
+            m.appendChild(k);
+            m.appendChild(v);
+            return m;
+          };
+          const mi = mkMeta("共用間隔", fmtInterval(snap.shared_interval ?? config.shared_interval));
+          const md = mkMeta("共用持續", fmt(snap.shared_duration ?? config.shared_duration));
+          meta.appendChild(mi);
+          meta.appendChild(md);
+          body.appendChild(meta);
+        } else {
+          // ── Independent mode: per-zone cards + dips ──
+          const list = document.createElement("div");
+          list.className = "zones";
+          for (const zone of snap.zones) {
+            const zoneSwitchId = zone.switch_entity_id;
+            const zonest = zoneSwitchId ? hass?.states?.[zoneSwitchId]?.state : undefined;
+            const isOn = zonest === "on";
+            const isWatering = !!zone.enabled && (zone.phase === "watering" || zone.phase === "valve_opening");
+            const idle = !isOn;
+
+            const zoneEl = document.createElement("div");
+            zoneEl.className = "zone" + (isWatering ? " is-watering" : "");
+
+            const head = document.createElement("div");
+            head.className = "zone-head";
+            const ico = document.createElement("div");
+            ico.className = "z-ico";
+            ico.textContent = isWatering ? "💧" : "🌿";
+            const nameWrap = document.createElement("div");
+            nameWrap.className = "z-name-wrap";
+            const zname = document.createElement("div");
+            zname.className = "z-name";
+            zname.textContent = zone.name;
+            const zsub = document.createElement("div");
+            zsub.className = "z-sub";
+            zsub.textContent = zone.motor_bound ? `電磁閥 ${zone.valve} · 馬達 ${zone.motor}` : `電磁閥 ${zone.valve} · 馬達未綁定`;
+            nameWrap.appendChild(zname);
+            nameWrap.appendChild(zsub);
+            const timer = document.createElement("div");
+            timer.className = "z-timer";
+            const t = document.createElement("div");
+            t.className = "t";
+            const cap = document.createElement("div");
+            cap.className = "cap";
+            if (zone.remaining > 0) {
+              t.textContent = fmt(zone.remaining);
+              cap.textContent = zone.phase === "pause" ? "間隔倒數" : "持續倒數";
+            } else if (isOn) {
+              t.textContent = "—";
+              cap.textContent = "啟動中";
+            } else {
+              t.textContent = "待機";
+              cap.textContent = "—";
+            }
+            timer.appendChild(t);
+            timer.appendChild(cap);
+            head.appendChild(ico);
+            head.appendChild(nameWrap);
+            head.appendChild(timer);
+
+            const metaRow = document.createElement("div");
+            metaRow.className = "z-meta";
+            const mkMeta = (label, value) => {
+              const m = document.createElement("div");
+              m.className = "m";
+              const k = document.createElement("div");
+              k.className = "k";
+              k.textContent = label;
+              const v = document.createElement("div");
+              v.className = "v";
+              v.textContent = value;
+              m.appendChild(k);
+              m.appendChild(v);
+              return m;
+            };
+            const mi = mkMeta("間隔", fmtInterval(zone.interval));
+            const md = mkMeta("持續", fmt(zone.duration));
+            metaRow.appendChild(mi);
+            metaRow.appendChild(md);
+
+            const foot = document.createElement("div");
+            foot.className = "z-foot";
+            const badges = document.createElement("div");
+            badges.className = "badges";
+            const valve = document.createElement("span");
+            valve.className = "badge" + (zone.valve_on ? " on" : "");
+            valve.textContent = "💧 電磁閥";
+            badges.appendChild(valve);
+            if (zone.motor_bound) {
+              const motor = document.createElement("span");
+              motor.className = "badge" + (zone.motor_on ? " on" : "");
+              motor.textContent = "⚙ 馬達";
+              badges.appendChild(motor);
+            } else {
+              const none = document.createElement("span");
+              none.className = "badge";
+              none.textContent = "馬達未綁定";
+              badges.appendChild(none);
+            }
+            foot.appendChild(badges);
+            foot.appendChild(mkDip(isOn, zoneSwitchId, zone.name));
+
+            zoneEl.appendChild(head);
+            zoneEl.appendChild(metaRow);
+            zoneEl.appendChild(foot);
+            list.appendChild(zoneEl);
           }
-          row.appendChild(left);
-          row.appendChild(badges);
-          list.appendChild(row);
+          body.appendChild(list);
         }
-        body.appendChild(list);
       } else if (!snap && this._lastError) {
         const note = document.createElement("div");
         note.className = "placeholder";

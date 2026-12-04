@@ -148,6 +148,7 @@ class FieldRuntime:
                 "current_zone_id": self.current_zone_id,
                 "shared_interval": self.config.shared_interval,
                 "shared_duration": self.config.shared_duration,
+                "switch_entity_id": getattr(self._entities.get("__field__"), "entity_id", None),
                 "zones": zones,
             }
 
@@ -175,6 +176,7 @@ class FieldRuntime:
         valve_state = self.hass.states.get(zone.valve)
         motor_state = self.hass.states.get(zone.motor) if zone.motor else None
         interval, duration = self._effective_seconds(zone)
+        entity = self._entity_for(zone.id)
         return {
             "id": zone.id,
             "name": zone.name,
@@ -185,7 +187,14 @@ class FieldRuntime:
             "valve_on": valve_state is not None and valve_state.state == "on",
             "motor_on": motor_state is not None and motor_state.state == "on",
             "motor_bound": zone.motor is not None,
+            "switch_entity_id": getattr(entity, "entity_id", None),
         }
+
+    def _entity_for(self, zone_id: str):
+        # Independent mode: one switch per zone. Linked mode: one switch per field.
+        if self.config.mode == "linked":
+            return self._entities.get("__field__")
+        return self._entities.get(zone_id)
 
     # ─── physical commands ───────────────────────────────────────────────
 
