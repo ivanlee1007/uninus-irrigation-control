@@ -137,8 +137,13 @@ def parse_field_config(raw: Any) -> FieldConfig:
     if len(set(ids)) != len(ids):
         raise ZoneDefinitionError("區域 id 重複")
 
-    shared_interval = _require_non_negative_int(raw.get("shared_interval"), "共用間隔時間")
-    shared_duration = _require_non_negative_int(raw.get("shared_duration"), "共用持續時間")
+    # Shared timing is only meaningful in linked mode; independent mode skips it.
+    if mode == "linked":
+        shared_interval = _require_non_negative_int(raw.get("shared_interval"), "共用間隔時間")
+        shared_duration = _require_non_negative_int(raw.get("shared_duration"), "共用持續時間")
+    else:
+        shared_interval = _require_non_negative_int(raw.get("shared_interval") or 0, "共用間隔時間")
+        shared_duration = _require_non_negative_int(raw.get("shared_duration") or 0, "共用持續時間")
 
     return FieldConfig(
         field_id=field_id,
