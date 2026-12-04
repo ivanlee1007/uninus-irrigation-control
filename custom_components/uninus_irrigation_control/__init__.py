@@ -74,7 +74,7 @@ class EntryRuntime(FieldRuntime):
                 # be registered. Only explicit admission can acquire it.
                 self._proofs[target] = identity
             if not self._binding_matches(target):
-                raise ConfigurationChangeError("invalid_binding")
+                raise ConfigurationChangeError(f"invalid_binding：{target} 註冊身分已變更（與上次儲存的身分不符）")
 
     def _verify_candidate(self) -> None:
         targets = output_ids(self.config.zones)
@@ -82,7 +82,7 @@ class EntryRuntime(FieldRuntime):
         for target in targets:
             _check_output(self.hass, target)
             if not self._binding_matches(target):
-                raise ConfigurationChangeError("invalid_binding")
+                raise ConfigurationChangeError(f"invalid_binding：{target} 註冊身分已變更（與上次儲存的身分不符）")
 
     def _watch_valve(self, zone: Zone, revoke: Callable[[], None]) -> Callable[[], None]:
         @callback
@@ -120,11 +120,19 @@ def _output_identity(hass: HomeAssistant, entity_id: str, *, include_disabled=Fa
 
 
 def _check_output(hass: HomeAssistant, entity_id: str) -> OutputIdentity:
+    row = er.async_get(hass).async_get(entity_id)
+    if row is None:
+        raise ConfigurationChangeError(f"invalid_binding：{entity_id} 未在實體登錄表，請確認輸出實體已存在")
+    if row.platform == DOMAIN:
+        raise ConfigurationChangeError(f"invalid_binding：{entity_id} 為本整合建立的實體，不可作為輸出")
+    if row.disabled_by is not None:
+        raise ConfigurationChangeError(f"invalid_binding：{entity_id} 已停用")
     state = hass.states.get(entity_id)
-    identity = _output_identity(hass, entity_id)
-    if identity is None or state is None or state.state not in ("off", "on"):
-        raise ConfigurationChangeError("invalid_binding")
-    return identity
+    if state is None:
+        raise ConfigurationChangeError(f"invalid_binding：{entity_id} 沒有目前狀態")
+    if state.state not in ("off", "on"):
+        raise ConfigurationChangeError(f"invalid_binding：{entity_id} 狀態為 {state.state}，需為 off 或 on")
+    return row.id, row.platform, row.unique_id, row.config_entry_id
 
 
 def _registry_lease_keys(targets: set[str], proofs: Mapping) -> set[tuple[str, str]]:
@@ -143,11 +151,14 @@ def _check_other_fields(hass: HomeAssistant, entry_id: str, targets: set[str]) -
     for target in keys:
         claim = data.get(OUTPUT_CLAIMS, {}).get(target)
         if claim is not None and claim[0].entry_id != entry_id:
-            raise ConfigurationChangeError("invalid_binding")
+            other = hass.config_entries.async_get_entry(claim[0].entry_id)
+            owner = other.title if other else claim[0].entry_id
+            raise ConfigurationChangeError(f"invalid_binding：{target} 已被場域「{owner}」佔用")
     for removed in data[_REMOVED_CLOSURES].values():
         runtime = removed.runtime_data
-        if not keys.isdisjoint(runtime._lease_keys(output_ids(runtime.config.zones))):
-            raise ConfigurationChangeError("invalid_binding")
+        conflicting = keys & runtime._lease_keys(output_ids(runtime.config.zones))
+        if conflicting:
+            raise ConfigurationChangeError(f"invalid_binding：{'/'.join(sorted({str(c) for c in conflicting}))} 與已移除場域仍有衝突")
     # Read saved mappings directly: a malformed or unloaded legacy entry still
     # reserves its names, as does a concurrent candidate waiting for reload.
     for other in hass.config_entries.async_entries(DOMAIN):
@@ -162,11 +173,14 @@ def _check_other_fields(hass: HomeAssistant, entry_id: str, targets: set[str]) -
         if (runtime := getattr(other, "runtime_data", None)) is not None:
             reserved |= runtime._lease_keys(output_ids(runtime.config.zones))
         if not keys.isdisjoint(reserved):
-            raise ConfigurationChangeError("invalid_binding")
+            conflicting = keys & reserved
+            raise ConfigurationChangeError(f"invalid_binding：{'/'.join(sorted({str(c) for c in conflicting}))} 已被其他場域佔用")
     for other_id, (_, config, proofs) in data[_CANDIDATES].items():
         names = output_ids(config.zones)
-        if other_id != entry_id and not keys.isdisjoint(names | _registry_lease_keys(names, proofs)):
-            raise ConfigurationChangeError("invalid_binding")
+        reserved = names | _registry_lease_keys(names, proofs)
+        if other_id != entry_id and not keys.isdisjoint(reserved):
+            conflicting = keys & reserved
+            raise ConfigurationChangeError(f"invalid_binding：{'/'.join(sorted({str(c) for c in conflicting}))} 與待處理場域（{other_id}）衝突")
 
 
 async def async_apply_config(hass: HomeAssistant, entry: IrrigationEntry,
@@ -193,7 +207,7 @@ async def async_apply_config(hass: HomeAssistant, entry: IrrigationEntry,
     try:
         validate_roles(config, legacy=unchanged_wiring)
     except ZoneDefinitionError as err:
-        raise ConfigurationChangeError("invalid_binding") from err
+        raise ConfigurationChangeError(f"invalid_binding：{err}") from err
     targets = output_ids(config.zones)
     _check_other_fields(hass, entry.entry_id, targets)
     proofs = {}
@@ -206,7 +220,7 @@ async def async_apply_config(hass: HomeAssistant, entry: IrrigationEntry,
         if existing is not None and identity != existing:
             # A metadata save must not bless a reused entity ID. First remove
             # the old mapping (when closure is confirmed), then bind afresh.
-            raise ConfigurationChangeError("invalid_binding")
+            raise ConfigurationChangeError(f"invalid_binding：{entity_id} 註冊身分已變更（平台/唯一 ID 不符）")
         proofs[entity_id] = list(identity)
     data["output_identities"] = proofs
     if data == baseline and entry.title == config.name:
