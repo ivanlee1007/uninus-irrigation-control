@@ -1065,13 +1065,16 @@
         }
         return;
       }
-      if (field === "name" || field === "shared_interval" || field === "shared_duration") {
-        this._setField(field, field === "name" ? target.value : Math.max(0, Math.round(Number(target.value) || 0)));
-        return;
-      }
+      // Zone fields carry data-index; handle them before the field-level
+      // "name" branch so a zone name edit never overwrites the field name.
       if (!Number.isNaN(index) && isZoneField(field)) {
         const value = field === "name" ? target.value : Math.max(0, Math.round(Number(target.value) || 0));
         this._setZoneField(index, field, value);
+        return;
+      }
+      if (field === "name" || field === "shared_interval" || field === "shared_duration") {
+        this._setField(field, field === "name" ? target.value : Math.max(0, Math.round(Number(target.value) || 0)));
+        return;
       }
     }
 
