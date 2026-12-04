@@ -271,10 +271,12 @@ class FieldRuntime:
         try:
             # 1. valve on
             st.phase = VALVE_OPENING
-            st.remaining = duration
+            st.remaining = 0
             await self.persist()
             if not await self._turn_on(zone.valve, VALVE_WAIT_TIMEOUT):
                 st.phase = ERROR
+                st.remaining = 0
+                await self.persist()
                 _LOGGER.error("%s: 電磁閥無法確認開啟", zone.name)
                 return False
 
@@ -284,6 +286,8 @@ class FieldRuntime:
                     _LOGGER.error("%s: 馬達無法確認開啟，停止本區", zone.name)
                     await self._turn_off(zone.valve, VALVE_OFF_TIMEOUT)
                     st.phase = ERROR
+                    st.remaining = 0
+                    await self.persist()
                     return False
 
             # 3. watering

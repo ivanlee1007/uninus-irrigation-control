@@ -334,8 +334,18 @@
       if (missingEntryId) {
         live.textContent = "未設定場域";
       } else if (snap) {
-        const isOn = mode === "linked" ? !!snap.enabled : snap.zones.some((z) => z.enabled);
-        live.textContent = isOn ? `澆灌中 · ${PHASE_LABEL[snap.phase] || snap.phase || "澆灌中"}` : "閒置";
+        if (mode === "linked") {
+          live.textContent = snap.enabled ? `澆灌中 · ${PHASE_LABEL[snap.phase] || snap.phase || "澆灌中"}` : "閒置";
+        } else {
+          const zones = snap.zones || [];
+          const watering = zones.some((z) => z.phase === "watering");
+          const error = zones.some((z) => z.phase === "error");
+          const anythingOn = zones.some((z) => z.enabled || z?.phase === "valve_opening" || z?.phase === "valve_closing");
+          if (watering) live.textContent = "澆灌中 · 澆灌中";
+          else if (error) live.textContent = "錯誤 · 閥門未開啟";
+          else if (anythingOn) live.textContent = "啟動中";
+          else live.textContent = "閒置";
+        }
       } else if (this._lastError) {
         live.textContent = "狀態載入失敗";
       } else {
@@ -470,7 +480,7 @@
             const zoneSwitchId = zone.switch_entity_id;
             const zonest = zoneSwitchId ? hass?.states?.[zoneSwitchId]?.state : undefined;
             const isOn = zonest === "on";
-            const isWatering = !!zone.enabled && (zone.phase === "watering" || zone.phase === "valve_opening");
+            const isWatering = !!zone.enabled && zone.phase === "watering";
             const idle = !isOn;
 
             const zoneEl = document.createElement("div");
@@ -497,9 +507,22 @@
             t.className = "t";
             const cap = document.createElement("div");
             cap.className = "cap";
-            if (zone.remaining > 0) {
+            const phase = zone.phase || "idle";
+            if (zone.remaining > 0 && (phase === "watering" || phase === "pause")) {
               t.textContent = fmt(zone.remaining);
-              cap.textContent = zone.phase === "pause" ? "間隔倒數" : "持續倒數";
+              cap.textContent = phase === "pause" ? "間隔倒數" : "持續倒數";
+            } else if (phase === "error") {
+              t.textContent = "錯誤";
+              cap.textContent = "閥門未確認";
+            } else if (phase === "valve_opening") {
+              t.textContent = "—";
+              cap.textContent = "閥門開啟中";
+            } else if (phase === "valve_closing") {
+              t.textContent = "—";
+              cap.textContent = "閥門關閉中";
+            } else if (phase === "watering" || (isOn && (phase === "watering" || phase === "valve_opening" || phase === "valve_closing"))) {
+              t.textContent = "—";
+              cap.textContent = "進行中";
             } else if (isOn) {
               t.textContent = "—";
               cap.textContent = "啟動中";
