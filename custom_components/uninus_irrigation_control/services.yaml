@@ -1,6 +1,6 @@
 sync_field:
-  name: "Sync field"
-  description: "Publish the card's field/zone configuration to this integration"
+  name: "Sync field (legacy)"
+  description: "Administrator-only legacy replacement of the field configuration. Prefer Reconfigure on the integration entry."
   fields:
     entry_id:
       name: "條目 ID"
@@ -26,7 +26,8 @@ sync_field:
       name: "Zones"
       description: "Zones in order (independent mode: per-zone timing; linked mode: shared; linked_independent mode: sequential with per-zone timing)"
       required: true
-      # zones is passed as a JSON list of zone objects
+      selector:
+        object:
     shared_interval:
       name: "Shared interval (seconds)"
       selector:
@@ -39,3 +40,12 @@ sync_field:
         number:
           min: 0
           step: 1
+retry_shutdown:
+  name: "Retry safety shutdown"
+  description: "Retry closure on a failed entry using its retained configuration. This does not restart or reload the entry."
+  fields:
+    entry_id:
+      name: "Entry ID"
+      required: true
+      selector:
+        text:

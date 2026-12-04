@@ -7,6 +7,7 @@ from typing import Any
 
 LINKED_MODES = ("linked", "linked_independent")
 VALID_MODES = ("independent",) + LINKED_MODES
+MAX_SECONDS = 2**31 - 1
 
 _ENTITY_ID_RE = re.compile(r"^[a-z0-9_]+\.[a-z0-9_]+$")
 
@@ -76,13 +77,28 @@ def _require_entity_id(value: Any, label: str) -> str:
 
 
 def _require_non_negative_int(value: Any, label: str) -> int:
-    try:
+    if type(value) is int:
+        number = value
+    elif type(value) is float and value.is_integer():
         number = int(value)
-    except (TypeError, ValueError):
+    elif isinstance(value, str) and re.fullmatch(r"[0-9]{1,10}", value):
+        number = int(value)
+    else:
         raise ZoneDefinitionError(f"{label} 必須是整數")
     if number < 0:
         raise ZoneDefinitionError(f"{label} 不能是負數")
     return number
+
+
+def validate_timing(config: FieldConfig, zones: tuple[Zone, ...]) -> None:
+    """Zero interval deliberately means no delay after confirmed closure."""
+    values = [config.shared_interval, config.shared_duration]
+    for zone in zones:
+        values.extend((zone.interval, zone.duration))
+    if any(type(value) is not int or not 0 <= value <= MAX_SECONDS for value in values):
+        raise ZoneDefinitionError(f"計時必須介於 0 與 {MAX_SECONDS} 秒之間")
+    if any((config.shared_duration if config.mode == "linked" else zone.duration) < 1 for zone in zones):
+        raise ZoneDefinitionError("運作區域的灌溉時間至少為 1 秒")
 
 
 def _parse_zone(raw: Any, index: int) -> Zone:
@@ -115,7 +131,25 @@ def _parse_zone(raw: Any, index: int) -> Zone:
     )
 
 
-def parse_field_config(raw: Any) -> FieldConfig:
+def validate_roles(config: FieldConfig, *, legacy: bool = False) -> None:
+    valves: set[str] = set()
+    motors: set[str] = set()
+    for zone in config.zones:
+        if zone.valve in valves:
+            raise ZoneDefinitionError("電磁閥不可重複綁定")
+        valves.add(zone.valve)
+        if zone.motor:
+            if zone.motor in motors and not (config.is_linked or legacy):
+                raise ZoneDefinitionError("獨立區域不可新設共用馬達")
+            motors.add(zone.motor)
+    if valves & motors:
+        raise ZoneDefinitionError("同一輸出不可同時綁定為電磁閥與馬達")
+
+
+def output_ids(zones: tuple[Zone, ...]) -> set[str]:
+    return {entity_id for zone in zones for entity_id in (zone.valve, zone.motor) if entity_id}
+
+def parse_field_config(raw: Any, *, legacy: bool = False) -> FieldConfig:
     """Parse and validate the card config payload (the source of truth)."""
     if not isinstance(raw, dict):
         raise ZoneDefinitionError("設定必須是物件")
@@ -148,10 +182,12 @@ def parse_field_config(raw: Any) -> FieldConfig:
         shared_interval = _require_non_negative_int(raw.get("shared_interval"), "共用間隔時間")
         shared_duration = _require_non_negative_int(raw.get("shared_duration"), "共用持續時間")
     else:
-        shared_interval = _require_non_negative_int(raw.get("shared_interval") or 0, "共用間隔時間")
-        shared_duration = _require_non_negative_int(raw.get("shared_duration") or 0, "共用持續時間")
+        interval = raw.get("shared_interval")
+        duration = raw.get("shared_duration")
+        shared_interval = _require_non_negative_int(0 if interval is None else interval, "共用間隔時間")
+        shared_duration = _require_non_negative_int(0 if duration is None else duration, "共用持續時間")
 
-    return FieldConfig(
+    config = FieldConfig(
         field_id=field_id,
         name=name,
         mode=mode,
@@ -159,3 +195,7 @@ def parse_field_config(raw: Any) -> FieldConfig:
         shared_interval=shared_interval,
         shared_duration=shared_duration,
     )
+    if not legacy:
+        validate_timing(config, config.zones)
+        validate_roles(config)
+    return config

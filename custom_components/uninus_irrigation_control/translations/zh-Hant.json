@@ -1,8 +1,8 @@
 {
   "services": {
     "sync_field": {
-      "name": "同步場域",
-      "description": "發布卡片的場域/區設定到本整合",
+      "name": "同步場域（舊版）",
+      "description": "僅限管理員的舊版操作：以完整區域清單取代場域設定。建議使用條目選單的「重新設定」。",
       "fields": {
         "entry_id": {
           "name": "條目 ID",
@@ -26,6 +26,15 @@
           "name": "共用持續時間（秒）"
         }
       }
+    },
+    "retry_shutdown": {
+      "name": "重試安全停止",
+      "description": "以原場域設備對應重試停止。若卸載或移除失敗，請在重新啟動 Home Assistant 前執行；移除後的重試僅在本次執行期間有效。",
+      "fields": {
+        "entry_id": {
+          "name": "條目 ID"
+        }
+      }
     }
   },
   "config": {
@@ -33,12 +42,77 @@
     "step": {
       "user": {
         "title": "新增場域",
-        "description": "輸入此場域的名稱。卡片會填寫其他設定。",
+        "description": "輸入場域名稱。新增後，開啟條目選單中的「重新設定」來設定區域及設備。",
         "data": {
           "name": "場域名稱"
         }
+      },
+      "reconfigure": {
+        "title": "重新設定場域",
+        "description": "「連動（共用計時）」使用共用時間；其他模式使用各區自己的時間。此步驟不會儲存。",
+        "data": {
+          "name": "場域名稱",
+          "mode": "模式",
+          "shared_interval": "共用間隔（秒）",
+          "shared_duration": "共用持續時間（秒）"
+        }
+      },
+      "zones": {
+        "title": "區域與順序",
+        "description": "選擇既有區域可編輯、調整順序或移除。選擇「套用設定」才會重新載入；執行中的灌溉會先停止。未編輯的區域將保留。",
+        "data": {
+          "action": "操作"
+        }
+      },
+      "zone": {
+        "title": "編輯區域",
+        "data": {
+          "name": "區域名稱",
+          "valve": "電磁閥開關",
+          "motor": "馬達開關（選填）",
+          "interval": "間隔（秒）",
+          "duration": "持續時間（秒）",
+          "position": "區域順序（由 1 起算）",
+          "remove": "移除此區域"
+        }
+      },
+      "remove_zone": {
+        "title": "確認移除區域",
+        "description": "從草稿移除「{zone}」？在套用設定前不會變更既有場域。",
+        "data": {
+          "confirm": "確認移除"
+        }
       }
     },
-    "abort": {}
+    "abort": {
+      "selection_changed": "已選取的輸出已變更或移除。請重新開啟表單並確認要選取的開關。",
+      "invalid_timing": "請輸入範圍內的整數秒；已設定區域的有效灌溉時間至少須為 1 秒。",
+      "invalid_binding": "請使用可用的開關輸出。電磁閥不可重複、馬達不可同時作為電磁閥，而且不同場域不可共用輸出。",
+      "invalid_existing_config": "現有設定無法讀取；未變更任何區域。",
+      "config_changed": "場域設定已變更，請重新開啟表單。",
+      "entry_not_loaded": "場域尚未載入。請先處理條目狀態，再重新設定。",
+      "reload_failed": "未套用設定，原設備對應已保留。若停止失敗，請排除設備問題並使用「重試安全停止」，確認停止後再重新啟動 Home Assistant；否則請重新載入原場域。",
+      "reconfigure_successful": "設定已套用。"
+    },
+    "error": {
+      "selection_changed": "已選取的輸出已變更或移除。請選擇其他輸出，或重新開啟表單並確認要選取的開關。",
+      "invalid_field": "請檢查場域名稱、模式，並以整數秒輸入時間。",
+      "invalid_zone": "請檢查名稱、開關實體、整數秒與區域順序。"
+    }
+  },
+  "selector": {
+    "mode": {
+      "options": {
+        "independent": "獨立",
+        "linked": "連動（共用計時）",
+        "linked_independent": "連動（各區獨立計時）"
+      }
+    },
+    "zone_action": {
+      "options": {
+        "save": "套用設定",
+        "add": "新增區域"
+      }
+    }
   }
 }

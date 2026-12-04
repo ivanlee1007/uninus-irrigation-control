@@ -1,8 +1,8 @@
 {
   "services": {
     "sync_field": {
-      "name": "Sync field",
-      "description": "Publish the card's field/zone configuration to this integration",
+      "name": "Sync field (legacy)",
+      "description": "Legacy administrator action replacing the complete zone list. Prefer Reconfigure from the integration entry.",
       "fields": {
         "entry_id": {
           "name": "Entry ID",
@@ -26,6 +26,15 @@
           "name": "Shared duration (seconds)"
         }
       }
+    },
+    "retry_shutdown": {
+      "name": "Retry safety shutdown",
+      "description": "Retry closure using the retained equipment mapping. If unload or removal failed, do this before restarting Home Assistant; recovery after removal is available only in the current process.",
+      "fields": {
+        "entry_id": {
+          "name": "Entry ID"
+        }
+      }
     }
   },
   "config": {
@@ -33,12 +42,77 @@
     "step": {
       "user": {
         "title": "Add a field",
-        "description": "Enter the name for this irrigation field. The card fills in the rest.",
+        "description": "Name this field. After adding it, open Reconfigure from the entry menu to set up zones and equipment.",
         "data": {
           "name": "Field name"
         }
+      },
+      "reconfigure": {
+        "title": "Reconfigure field",
+        "description": "Linked (shared timing) uses shared times. Other modes use each zone’s own settings. This step does not save changes.",
+        "data": {
+          "name": "Field name",
+          "mode": "Mode",
+          "shared_interval": "Shared interval (seconds)",
+          "shared_duration": "Shared duration (seconds)"
+        }
+      },
+      "zones": {
+        "title": "Zones and order",
+        "description": "Select a zone to edit, reorder, or remove it. Apply configuration reloads the entry and first stops irrigation. Untouched zones are kept.",
+        "data": {
+          "action": "Action"
+        }
+      },
+      "zone": {
+        "title": "Edit zone",
+        "data": {
+          "name": "Zone name",
+          "valve": "Valve switch",
+          "motor": "Motor switch (optional)",
+          "interval": "Interval (seconds)",
+          "duration": "Duration (seconds)",
+          "position": "Position (starting at 1)",
+          "remove": "Remove this zone"
+        }
+      },
+      "remove_zone": {
+        "title": "Confirm zone removal",
+        "description": "Remove {zone} from the draft? The field will not change until you apply configuration.",
+        "data": {
+          "confirm": "Confirm removal"
+        }
       }
     },
-    "abort": {}
+    "abort": {
+      "selection_changed": "A selected output changed or was removed. Reopen the form and select the intended switch again.",
+      "invalid_timing": "Use whole seconds within range. A configured watering cycle must last at least one second.",
+      "invalid_binding": "Use available switch outputs. Valve outputs must be unique, a pump cannot also be a valve, and outputs cannot be shared across fields.",
+      "invalid_existing_config": "The existing configuration could not be read. No zones were changed.",
+      "config_changed": "The field changed. Reopen the form.",
+      "entry_not_loaded": "The field is not loaded. Recover the entry before reconfiguring it.",
+      "reload_failed": "Configuration not applied. Former equipment mappings were kept. If shutdown failed, fix feedback and run Retry safety shutdown before restarting Home Assistant. Otherwise, reload the original field.",
+      "reconfigure_successful": "Configuration applied."
+    },
+    "error": {
+      "selection_changed": "A selected output changed or was removed. Select another output or reopen the form to select the intended switch again.",
+      "invalid_field": "Check the field name and mode, and enter whole seconds.",
+      "invalid_zone": "Check the name, switch entities, whole seconds, and position."
+    }
+  },
+  "selector": {
+    "mode": {
+      "options": {
+        "independent": "Independent",
+        "linked": "Linked (shared timing)",
+        "linked_independent": "Linked (per-zone timing)"
+      }
+    },
+    "zone_action": {
+      "options": {
+        "save": "Apply configuration",
+        "add": "Add zone"
+      }
+    }
   }
 }

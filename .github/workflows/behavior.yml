@@ -1,0 +1,55 @@
+name: Behavioral tests
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    name: Native Home Assistant lifecycle and settings
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14.5'
+      - name: Install uv
+        run: python -m pip install uv==0.11.19
+      - name: Run native suite with pinned Core
+        run: uv run --no-project --python 3.14.5 --with homeassistant==2026.10.4 python -B tests/test_native_phase2.py -q
+
+  browser:
+    name: Card settings boundary (Chromium)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14.5'
+      - name: Install Playwright and Chromium
+        run: |
+          python -m pip install playwright==1.65.3
+          python -m playwright install --with-deps chromium
+      - name: Run browser suite
+        run: python -B tests/card_settings_boundary_browser.py -q
+
+  safety:
+    name: Runtime safety (standard library only)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14.5'
+      - name: Run safety suite
+        run: python -B tests/test_runtime_safety.py -q

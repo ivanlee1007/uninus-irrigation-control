@@ -1,25 +1,26 @@
 """WebSocket contract shared by the Lovelace card and runtime."""
 from __future__ import annotations
 
-import logging
-
 import probatio
 
 from homeassistant.components import websocket_api
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 
 from .const import DOMAIN
 
-_LOGGER = logging.getLogger(__name__)
+def _ready(entry):
+    runtime = getattr(entry, "runtime_data", None)
+    return runtime if entry.state is ConfigEntryState.LOADED and runtime is not None and runtime.ready else None
 
 
 @websocket_api.websocket_command({"type": f"{DOMAIN}/list"})
+@websocket_api.require_admin
 def ws_list(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
-    """List actual config entries for authenticated clients, without writes."""
-    runtime = hass.data.get(DOMAIN, {})
+    """List actual config entries for administrators, without writes."""
     connection.send_result(msg["id"], [
         {"entry_id": entry.entry_id, "name": entry.title,
-         "loaded": runtime.get("runtimes", {}).get(str(entry.data.get("field_id") or "")) is not None}
+         "loaded": _ready(entry) is not None}
         for entry in hass.config_entries.async_entries(DOMAIN)
         if entry.domain == DOMAIN
     ])
@@ -27,10 +28,10 @@ def ws_list(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg
 
 def _field_runtime(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict):
     entry = hass.config_entries.async_get_entry(msg["entry_id"])
-    if entry is None:
+    if entry is None or entry.domain != DOMAIN:
         connection.send_error(msg["id"], "not_found", "場域條目不存在")
         return None
-    runtime = hass.data.get(DOMAIN, {}).get("runtimes", {}).get(str(entry.data.get("field_id") or ""))
+    runtime = _ready(entry)
     if runtime is None:
         connection.send_error(msg["id"], "not_loaded", "場域尚未載入")
         return None

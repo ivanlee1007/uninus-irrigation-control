@@ -1,0 +1,303 @@
+"""Offline Chromium tests for shipped card.js (no HA, network, or equipment).
+
+Run: uv run --no-project --with playwright python tests/card_settings_boundary_browser.py
+Set IRRIGATION_BROWSER_CHANNEL=msedge (or chrome) to use an installed browser.
+"""
+import os
+from pathlib import Path
+import unittest
+
+from playwright.sync_api import expect, sync_playwright
+
+
+CARD = Path(__file__).resolve().parents[1] / 'custom_components/uninus_irrigation_control/frontend/card.js'
+FIXTURE = '''() => {
+  const type = 'custom:uninus-irrigation-card';
+  const legacy = Object.freeze({ type, entry_id: 'second', name: '舊卡片名稱', mode: 'independent',
+    shared_interval: 999, shared_duration: 999, zones: [{ id: 'stale', name: '舊區名', valve: 'switch.stale' }] });
+  const zone = { id: 'z1', name: '實際一區', interval: 27, duration: 72, valve: 'switch.valve', motor: 'switch.motor',
+    motor_bound: true, valve_on: true, motor_on: false, switch_entity_id: 'switch.zone', status: 'active',
+    enabled: true, phase: 'watering', remaining: 31 };
+  const snap = { name: '實際場域', mode: 'linked', phase: 'watering', enabled: true, remaining: 31,
+    current_zone_id: 'z1', switch_entity_id: 'switch.master', shared_interval: 37, shared_duration: 81, zones: [zone] };
+  const entries = [{ entry_id: 'first', name: '第一場域', loaded: false },{ entry_id: 'second', name: '第二場域', loaded: true }];
+  const calls = { reads: [], services: [], configs: [] };
+  const hass = { user: { id: 'admin', is_admin: true }, states: {
+    'switch.zone': { state: 'off' }, 'switch.master': { state: 'on' },
+    'switch.valve': { state: 'on' }, 'switch.motor': { state: 'off' },
+  }, callWS: async msg => {
+    calls.reads.push(msg);
+    if (msg.type === 'uninus_irrigation_control/list' && Object.keys(msg).length === 1) return structuredClone(entries);
+    if (msg.type !== 'uninus_irrigation_control/get' || Object.keys(msg).length !== 2) throw Error('unexpected wire');
+    if (window.f.failure) throw { code: window.f.failure };
+    if (msg.entry_id !== 'second') throw { code: 'not_found' };
+    return structuredClone(snap);
+  }, callService: async (...args) => { calls.services.push(args); } };
+  const Card = customElements.get('uninus-irrigation-card');
+  const mount = (config, container = document.querySelector('main'), flags = {}) => {
+    const card = new Card();
+    Object.assign(card, flags);
+    card.setConfig(config);
+    card.hass = hass;
+    container.append(card);
+    return card;
+  };
+  const open = config => {
+    const editor = Card.getConfigElement();
+    editor.addEventListener('config-changed', ev => { calls.configs.push(ev.detail.config); editor.setConfig(ev.detail.config); });
+    editor.setConfig(config);
+    editor.hass = hass;
+    document.querySelector('main').append(editor);
+    return editor;
+  };
+  window.f = { type, legacy, snap, calls, hass, Card, mount, open, failure: null };
+}'''
+
+
+class CardSettingsBoundary(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        playwright = cls.enterClassContext(sync_playwright())
+        channel = os.environ.get('IRRIGATION_BROWSER_CHANNEL')
+        cls.browser = playwright.chromium.launch(**({'channel': channel} if channel else {}))
+        cls.addClassCleanup(cls.browser.close)
+
+    def setUp(self):
+        self.context = self.browser.new_context(offline=True)
+        self.addCleanup(self.context.close)
+        self.page = self.context.new_page()
+        self.page.set_default_timeout(2500)
+        self.errors = []
+        self.page.on('pageerror', lambda error: self.errors.append(str(error)))
+        self.page.set_content('<main></main>')
+        self.page.add_script_tag(path=CARD)
+        self.page.evaluate(FIXTURE)
+
+    def tearDown(self):
+        self.assertEqual(self.errors, [])
+
+    def test_open_preview_resave_and_hass_refresh_never_write_operational_settings(self):
+        page = self.page
+        page.evaluate('''() => {
+          f.editor = f.open(f.legacy);
+          f.card = f.mount(f.legacy, undefined, { preview: true });
+        }''')
+        expect(page.locator('.master-timer .t')).to_have_text('00:31', timeout=2500)
+        page.wait_for_function("() => f.calls.reads.some(m => m.type.endsWith('/list'))")
+        page.evaluate('''() => {
+          f.editor.setConfig(structuredClone(f.legacy));
+          f.card.setConfig({ ...f.legacy, name: '舊配置重存，不是設定變更' });
+          f.snap.remaining = 29;
+          f.card.hass = { ...f.hass };
+        }''')
+        expect(page.locator('.master-timer .t')).to_have_text('00:29', timeout=2500)
+        self.assertEqual(page.evaluate('f.calls.services'), [])
+        self.assertEqual(page.evaluate('f.calls.configs'), [])
+        expect(page.locator('.hero-title')).to_have_text('實際場域', timeout=2500)
+        expect(page.locator('.step-note')).to_contain_text('00:37', timeout=2500)
+        expect(page.locator('.step-note')).to_contain_text('01:21', timeout=2500)
+
+    def test_explicit_selection_and_minimal_save_reopen(self):
+        page = self.page
+        page.evaluate('() => { f.editor = f.open({type:f.type}); f.card = f.mount({type:f.type}); }')
+        editor = page.locator('uninus-irrigation-card-editor')
+        select = editor.locator('select[data-field=entry_id]')
+        expect(select.locator('option[value=second]')).to_have_count(1, timeout=2500)
+        self.assertEqual(page.evaluate('f.calls.configs'), [])
+        expect(select).to_have_value('', timeout=2500)
+        expect(page.locator('.pill.live')).to_have_text('未設定場域', timeout=2500)
+        self.assertEqual(page.evaluate('f.calls.reads'), [{'type': 'uninus_irrigation_control/list'}])
+        select.select_option('second')
+        saved = {'type': 'custom:uninus-irrigation-card', 'entry_id': 'second'}
+        self.assertEqual(page.evaluate('f.calls.configs'), [saved])
+        page.evaluate('''() => {
+          f.editor.remove(); f.editor = f.open({...f.legacy, ...f.calls.configs[0]});
+          f.card.setConfig(f.calls.configs[0]);
+        }''')
+        expect(select.locator('option[value=second]')).to_have_count(1, timeout=2500)
+        expect(select).to_have_value('second', timeout=2500)
+        expect(editor.locator('input, ha-entity-picker, [data-action]')).to_have_count(0, timeout=2500)
+        expect(editor).to_contain_text('重新設定', timeout=2500)
+        expect(page.locator('.hero-title')).to_have_text('實際場域', timeout=2500)
+        self.assertEqual(page.evaluate('f.calls.configs'), [saved])
+        self.assertEqual(page.evaluate('f.calls.services'), [])
+
+    def test_native_selector_round_trip_only_persists_entry_id(self):
+        page = self.page
+        page.evaluate('''() => {
+          // Model the official controlled selector: emit without assigning .value.
+          customElements.define('ha-selector', class extends HTMLElement {});
+          f.editor = f.open(f.legacy);
+        }''')
+        selector = page.locator('uninus-irrigation-card-editor ha-selector')
+        expect(selector).to_have_count(1, timeout=2500)
+        page.wait_for_function("() => f.editor.shadowRoot.querySelector('ha-selector')?.value === 'second'")
+        self.assertEqual(selector.evaluate('el => el.selector.select.options.map(o => o.value)'), ['first', 'second'])
+        selector.evaluate("el => el.dispatchEvent(new CustomEvent('value-changed', {bubbles:true, composed:true, detail:{value:'arbitrary'}}))")
+        self.assertEqual(page.evaluate('f.calls.configs'), [])
+        expect(selector).to_have_js_property('value', 'second', timeout=2500)
+        selector.evaluate("el => el.dispatchEvent(new CustomEvent('value-changed', {bubbles:true, composed:true, detail:{value:'first'}}))")
+        self.assertEqual(page.evaluate('f.calls.configs'), [{'type': 'custom:uninus-irrigation-card', 'entry_id': 'first'}])
+        expect(selector).to_have_js_property('value', 'first', timeout=2500)
+        self.assertEqual(page.evaluate('f.calls.services'), [])
+
+    def test_preview_flags_and_composed_hosts_all_block_switch_service(self):
+        page = self.page
+        for flags in ({'preview': True}, {'editMode': True}, {}):
+            with self.subTest(flags=flags):
+                page.evaluate('''flags => {
+                  const main = document.querySelector('main'); main.replaceChildren();
+                  if (Object.keys(flags).length) { f.card = f.mount(f.legacy, main, flags); return; }
+                  // A nested legacy wrapper may not propagate flags. The preview host
+                  // remains an ancestor, including through a shadow root and a slot.
+                  const dialog = document.createElement('hui-dialog-edit-card');
+                  dialog.attachShadow({mode:'open'}).innerHTML = '<div class="element-preview"><slot></slot></div>';
+                  main.append(dialog);
+                  f.card = f.mount(f.legacy, dialog, { preview: false, editMode: false });
+                }''', flags)
+                dip = page.get_by_role('switch', name='場域 開關')
+                expect(dip).to_be_disabled(timeout=2500)
+                dip.dispatch_event('click')
+                self.assertEqual(page.evaluate("f.calls.services.filter(([domain]) => domain === 'switch')"), [])
+
+    def test_preview_set_after_render_blocks_retained_click_and_can_return_to_dashboard(self):
+        page = self.page
+        page.evaluate('() => { f.card = f.mount(f.legacy, undefined, {preview:false, editMode:false}); }')
+        dip = page.get_by_role('switch', name='場域 開關')
+        expect(dip).to_be_enabled(timeout=2500)
+        page.evaluate('''() => {
+          const retained = f.card.querySelector('button');
+          f.card.preview = true;
+          retained.dispatchEvent(new MouseEvent('click', {bubbles:true}));
+        }''')
+        expect(dip).to_be_disabled(timeout=2500)
+        self.assertEqual(page.evaluate("f.calls.services.filter(([domain]) => domain === 'switch')"), [])
+        page.evaluate('() => { f.card.preview = false; }')
+        dip.click()
+        self.assertEqual(page.evaluate('f.calls.services'), [['switch', 'turn_off', {'entity_id': 'switch.master'}]])
+
+    def test_dashboard_controls_and_status_follow_three_snapshot_modes(self):
+        page = self.page
+        page.evaluate('() => { f.card = f.mount({type:f.type, entry_id:"second"}); }')
+        for mode, label, control, service, entity in [
+            ('linked', '連動模式', '場域 開關', 'turn_off', 'switch.master'),
+            ('linked_independent', '連動-獨立計時', '場域 開關', 'turn_off', 'switch.master'),
+            ('independent', '獨立模式', '實際一區 開關', 'turn_on', 'switch.zone'),
+        ]:
+            with self.subTest(mode=mode):
+                page.evaluate('mode => { f.snap.mode = mode; f.card.hass = {...f.hass}; }', mode)
+                expect(page.locator('.hero-title')).to_have_text('實際場域', timeout=2500)
+                expect(page.locator('.hero-mode').first).to_have_text(label, timeout=2500)
+                expect(page.locator('[data-timer]').first).to_have_text('00:31', timeout=2500)
+                expect(page.locator('.badge.on')).to_contain_text('電磁閥', timeout=2500)
+                if mode == 'linked_independent':
+                    expect(page.locator('.step-meta')).to_contain_text('00:27', timeout=2500)
+                    expect(page.locator('.step-meta')).to_contain_text('01:12', timeout=2500)
+                    expect(page.locator('.step-note')).to_have_count(0, timeout=2500)
+                page.get_by_role('switch', name=control).click()
+                self.assertEqual(page.evaluate('f.calls.services.at(-1)'), ['switch', service, {'entity_id': entity}])
+        self.assertEqual(page.evaluate('f.calls.services.length'), 3)
+        self.assertTrue(page.evaluate("f.calls.reads.every(m => m.type.endsWith('/get') && m.entry_id === 'second')"))
+
+    def mount_linked_fault(self, mode='linked'):
+        self.page.evaluate('''mode => {
+          // Replay the linked runtime's terminal snapshot independently of HA service results.
+          Object.assign(f.snap, { mode, enabled: false, phase: 'error', remaining: 0,
+            current_zone_id: 'z1', closure_unconfirmed: true, persistence_unconfirmed: false });
+          Object.assign(f.snap.zones[0], { status: 'failed', motor_on: true, valve_on: true });
+          f.hass.states['switch.master'].state = 'off';
+          f.hass.states['switch.motor'].state = 'on';
+          f.hass.states['switch.valve'].state = 'on';
+          f.card = f.mount({type:f.type, entry_id:'second'});
+        }''', mode)
+
+    def test_disabled_linked_fault_remains_visible_until_authoritative_idle(self):
+        page = self.page
+        for mode in ('linked', 'linked_independent'):
+            with self.subTest(mode=mode):
+                page.evaluate('() => { document.querySelector("main").replaceChildren(); }')
+                self.mount_linked_fault(mode)
+                expect(page.locator('.badge.on', has_text='馬達開')).to_be_visible(timeout=2500)
+                self.assertEqual(
+                    [page.locator(selector).inner_text() for selector in
+                     ('.pill.live', '.master-timer .cap', '.linked-step .step-state')],
+                    ['區域未完成', '區域未完成', '未完成'],
+                )
+                expect(page.locator('.master-timer .t')).to_have_text('—')
+                expect(page.locator('[data-timer]')).to_have_count(0)
+                expect(page.locator('.master-bar')).to_contain_text('設備關閉未確認')
+                expect(page.get_by_role('listitem').locator('.step-state')).to_have_text('未完成')
+                expect(page.locator('.round-fault')).to_contain_text('1 區未完成')
+
+                # OFF feedback alone is not evidence that the runtime cleared its fault.
+                page.evaluate('''() => {
+                  f.hass.states['switch.motor'].state = 'off';
+                  f.card.hass = {...f.hass};
+                }''')
+                expect(page.get_by_text('馬達關', exact=True)).to_be_visible(timeout=2500)
+                expect(page.locator('.pill.live')).to_have_text('區域未完成')
+                expect(page.get_by_role('listitem').locator('.step-state')).to_have_text('未完成')
+                page.evaluate('''() => {
+                  Object.assign(f.snap, { phase: 'idle', current_zone_id: null, closure_unconfirmed: false });
+                  Object.assign(f.snap.zones[0], { status: 'pending', motor_on: false, valve_on: false });
+                  f.hass.states['switch.valve'].state = 'off';
+                  f.card.hass = {...f.hass};
+                }''')
+                expect(page.locator('.pill.live')).to_have_text('閒置', timeout=2500)
+                expect(page.locator('.master-timer .cap')).to_have_text('閒置')
+                expect(page.get_by_role('listitem').locator('.step-state')).to_have_text('待機')
+                expect(page.get_by_text('電磁閥關', exact=True)).to_be_visible()
+                expect(page.get_by_role('button', name='重試停止')).to_have_count(0)
+        self.assertEqual(page.evaluate('f.calls.services'), [])
+
+    def test_linked_fault_retry_is_explicit_off_only_and_blocked_in_preview(self):
+        page = self.page
+        self.mount_linked_fault()
+        retry = page.get_by_role('button', name='重試停止')
+        expect(retry).to_be_enabled(timeout=2500)
+        expect(page.get_by_role('switch', name='場域 開關')).to_have_count(0)
+        self.assertEqual(page.evaluate('f.calls.services'), [])
+        retry.evaluate('''button => {
+          f.card.preview = true;
+          button.dispatchEvent(new MouseEvent('click', {bubbles: true}));
+        }''')
+        expect(retry).to_be_disabled()
+        self.assertEqual(page.evaluate('f.calls.services'), [])
+        page.evaluate('() => { f.card.preview = false; }')
+        retry.click()
+        self.assertEqual(page.evaluate('f.calls.services'), [['switch', 'turn_off', {'entity_id': 'switch.master'}]])
+        expect(page.locator('.pill.live')).to_have_text('區域未完成')
+        expect(page.get_by_text('馬達開', exact=True)).to_be_visible()
+        page.evaluate('''() => {
+          f.hass.states['switch.master'].state = 'unavailable';
+          f.card.hass = {...f.hass};
+        }''')
+        expect(retry).to_be_disabled(timeout=2500)
+        retry.dispatch_event('click')
+        self.assertEqual(page.evaluate('f.calls.services.length'), 1)
+
+    def test_unknown_entry_and_nonadmin_denial_do_not_show_idle_or_controls(self):
+        page = self.page
+        page.evaluate('''() => {
+          f.editor = f.open({...f.legacy, entry_id:'gone'});
+          f.card = f.mount({...f.legacy, entry_id:'gone'});
+        }''')
+        select = page.locator('uninus-irrigation-card-editor select[data-field=entry_id]')
+        expect(select.locator('option[value=second]')).to_have_count(1, timeout=2500)
+        expect(select).to_have_value('gone', timeout=2500)
+        expect(page.locator('.body')).to_contain_text('場域條目不存在', timeout=2500)
+        page.evaluate('''() => {
+          f.failure = 'unauthorized';
+          f.card.hass = {...f.hass, user:{id:'viewer', is_admin:false}};
+          f.card.setConfig(f.legacy);
+        }''')
+        expect(page.locator('.body')).to_contain_text('沒有權限', timeout=2500)
+        expect(page.locator('.pill.live')).not_to_have_text('閒置', timeout=2500)
+        expect(page.locator('.hero-mode')).to_have_count(0, timeout=2500)
+        expect(page.get_by_role('switch')).to_have_count(0, timeout=2500)
+        self.assertEqual(page.evaluate('f.calls.services'), [])
+        self.assertEqual(page.evaluate('f.calls.configs'), [])
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=2)

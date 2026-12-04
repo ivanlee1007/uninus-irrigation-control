@@ -1,67 +1,90 @@
 # UNiNUS Irrigation Control
 
-Home Assistant 灑水控制系統 — 自動化 + Lovelace 卡片，適用於獨立、連動與連動-獨立計時三種模式的場域（field）。
+Home Assistant 灑水控制整合。每個整合條目管理一個場域；每區綁定一個電磁閥，可另綁定馬達。整合先確認電磁閥開啟才啟動馬達；停止時先確認馬達關閉才關閉電磁閥。
 
-- 場域（field）：每張卡片只包含一個場域；卡片設定透過 HA 原生面板設定頁（卡片編輯模式）
-- 每區（zone）：電磁閥（必填）+ 馬達（選填）綁定、間隔/持續時間
-- 獨立模式：每區一個 `switch` 開關；連動模式：每場域一個 `switch` 開關（依序澆灌、共用間隔/持續）；連動-獨立計時：每場域一個 `switch` 開關（依序澆灌，但每區使用自己的間隔/持續時間）
-- 安全順序：開 = 電磁閥確認開啟後再開馬達；關 = 馬達確認關閉後再關電磁閥
-- `lovelace` card resource 自動註冊/移除：安裝時自動註冊目前版本的 module resource；整合移除後（最後一個條目被刪除）自動移除，避免同一份 script 載入兩次
-- 卡片採 Playful Wave 灑水流程布局：連動模式放大目前區域、灑水／間隔倒數與本輪完成進度；窄卡直向排列，寬卡依可用空間自動換欄。獨立模式仍保留每區時間、回報與各自的開關。
+- **獨立**（`independent`）：每區各有一個灑水開關，使用各區計時。
+- **連動**（`linked`）：每場域一個灑水開關，依區域順序澆灌，共用間隔與持續時間。
+- **連動－獨立計時**（`linked_independent`）：每場域一個灑水開關，依區域順序澆灌，使用各區計時。
 
-## 設定
+## 建立或修改場域（管理員）
 
-在 Lovelace 中加入卡片 `custom:uninus-irrigation-card`，在面板設定頁編輯：
+1. 在 **設定 → 裝置與服務**新增 **UNiNUS Irrigation Control** 整合條目，輸入場域名稱。新場域不含區域。既有場域請沿用原條目，不必刪除重建。
+2. 從該場域的條目選單開啟 **重新設定（Reconfigure）**。在此修改名稱、模式及共用計時，並新增、編輯、排序或移除區域。每區設定電磁閥（必填）、馬達（選填）、間隔、持續時間及順序；時間以整數秒計。
+3. 在區域清單選擇 **儲存** 才套用草稿。變更會先嘗試安全停止並重新載入；如果停止或重新載入失敗，不會儲存新設定，原設備對應保留，但條目不一定仍可操作。若停止未確認，依下方程序處理；不要直接重送設定來排除故障。
+
+**計時與空白草稿：**運作區域實際採用的持續時間必須是 **1–2,147,483,647 秒**，間隔可為 **0–2,147,483,647 秒**。間隔為 `0` 只表示確認關閉後不額外等待，不會跳過關閉確認；數值上限不是硬體安全建議。兩種連動模式都可儲存沒有區域的草稿，但明確啟動與重啟都不會讓空草稿開始灑水。
+
+**輸出歸屬：**同一輸出不可跨場域綁定、重複當電磁閥，或同時當電磁閥與馬達。只有同場域的兩種連動模式可新設共用馬達：上一區確認關閉後，才輪到下一區。舊有獨立區共用馬達的接線可原樣保留，但同一時間只允許一區取得該輸出的控制權；待確認關閉或復原的衝突不得繞過。整合只能辨識 HA 實體綁定，無法發現不同實體背後接到同一實體繼電器的情況。
+
+**設備身分：**儲存設定時會核對並保留 HA 實體登錄身分。未登錄、已停用或身分不符的輸出不能啟動；重用同一 `entity_id` 不會讓替換設備接手舊的控制權，也不能用來確認舊設備已關閉。沒有已儲存身分的舊設定，會在載入或首次明確啟動檢查時建立基準；首次核對儲存前，無法證明重啟前後仍是同一設備。更換設備時，先確認原設備安全關閉，再移除原綁定並重新綁定；不要只改名稱或重用 `entity_id` 來解除故障。
+
+## 儀表板與舊卡片遷移
+
+在 **編輯儀表板 → 新增／編輯卡片**加入 UNiNUS Irrigation 卡片，明確選擇要顯示的場域再儲存。卡片只儲存場域指標，不會在預覽、開啟、重新整理或儲存儀表板時寫入場域設定。YAML 只需：
 
 ```yaml
 type: custom:uninus-irrigation-card
-entry_id: "01M8YCG4NAYX2Q9X6MSTS5AY2A"   # 條目 ID，見下方建立流程
-name: "第一場育苗區"
-mode: "independent"                  # independent | linked | linked_independent
-# zones 由條目管理（後續版本加入區域編輯器；目前 zones 可透過 sync_field service 設定）
-shared_interval: 3600                # 秒，連動模式共用
-shared_duration: 90
+entry_id: "<場域的 Home Assistant 設定條目 ID>"
 ```
 
-`entry_id` 取自「設定 → 裝置與服務 → UNiNUS Irrigation Control → <場域> → 右上選單 → 複製條目 ID」。
+從舊版升級時，保留原本的 `entry_id`（或重新選擇同一場域），並在 **重新設定**核對條目中實際儲存的模式、區域、輸出綁定及計時。舊卡片 YAML 的 `name`、`mode`、`shared_interval`、`shared_duration`、`zones` 不再生效，不會被自動匯入，可從卡片 YAML 移除。若要沿用只存在於舊卡片的值，請在 **重新設定**逐項核對後輸入。`uninus_irrigation_control.sync_field` 僅保留作為管理員相容動作，會取代場域設定，不是局部更新，也不是卡片或日常操作的設定入口。
 
-**建立場域流程**：設定 → 裝置與服務 → UNiNUS Irrigation Control →「增加條目」（會建立一個 per-field config entry 並啟用 runtime）。卡片會自動 sync 名稱 / 模式 / 共用時間至該條目；zones 由條目持久化管理。
+場域設定、場域清單和詳細快照（WebSocket `uninus_irrigation_control/list`、`uninus_irrigation_control/get`）只供管理員使用。一般使用者若有 Home Assistant 的實體控制權限，可用標準實體卡或 `switch.turn_on`／`switch.turn_off` 操作**整合建立的灑水開關**；自動化也應指向這些開關，不要直接切換底層電磁閥或馬達繼電器，否則會繞過整合的啟停順序。
 
-`zones` 依陣列順序由前往後依序澆灌（連動模式）。
+## 啟動與復原
+
+Home Assistant 啟動或載入場域時，不會自動續跑、不會送出 **ON**，也不會猜測哪個輸出該送 **OFF**。閒置條目即使設備尚未就緒也可載入，但啟動前必須確認相關輸出均回報 `off`。若有上次仍啟用的舊紀錄（即使顯示閒置或暫停）、曾操作或尚在運作的紀錄，或載入時發現輸出回報 `on`，整合會保持停用並要求復原，不會自行操作設備。
+
+1. 暫停可能啟動灑水的自動化，排除設備、通訊或身分問題。必要時按現場安全程序隔離設備，確認實際已關閉；重啟後整合不會憑舊紀錄向任何輸出補送 OFF。
+2. 對受影響的**整合灑水開關**明確執行 **停止（Stop）**：呼叫 `switch.turn_off`，即使開關已顯示 `off` 也要執行，不要用切換（toggle）。若是同一程序中的關閉故障，停止只會重試整合仍負責關閉的輸出。若停止未獲確認，保持停用並排查後重試，不可直接啟動。
+3. **停止成功後**，要恢復灑水才另行執行 **啟動（Start）**（`switch.turn_on`）；整合仍會重新檢查輸出是否可安全啟動。不要用重啟、重建條目或直接切換底層繼電器取代此順序。
+
+灌溉時若失去電磁閥的開啟回饋（例如回報 `off`、`unavailable` 或狀態消失），會停止該流程，按先馬達後電磁閥的順序嘗試安全關閉。即使閥門很快恢復回報 `on`，也不會因此續跑；關閉未確認也不會進到下一區或開始下一輪。排除問題後仍須依序明確停止、再啟動。
+
+## 故障條目無法正常停止時（管理員）
+
+1. 暫停可能啟動該場域的自動化；記下受影響的原始設定條目 ID。先排除設備或通訊問題。若現場有風險，依現場安全程序隔離設備並確認實際狀態；不要把 HA 的 `off`、`unavailable` 或無狀態當成實體設備已安全關閉的證明。
+2. 在 Home Assistant 的 **設定 → 工具（Tools）→ 動作（Actions）**執行 `uninus_irrigation_control.retry_shutdown`，只指定**原條目的** `entry_id`：
+
+   ```yaml
+   action: uninus_irrigation_control.retry_shutdown
+   data:
+     entry_id: "<原設定條目 ID>"
+   ```
+
+   此動作只對保留了執行狀態的故障條目重試安全關閉（`FAILED_UNLOAD`／`SETUP_ERROR`，或已移除但仍有待關閉輸出的條目），不啟動灑水、不套用新設定，也不重新載入條目。若仍回報關閉未確認，保持停用啟動來源並在現場排查；不要先重啟或以新條目取代舊條目來清除故障。
+3. **`FAILED_UNLOAD`**：關閉重試成功也不會清除 Core 的失敗狀態。先確認輸出實際安全關閉，再重新啟動 Home Assistant Core；重新啟動後先核對原設定及設備狀態，才恢復自動化。**`SETUP_ERROR`**：若仍有待關閉的輸出，先處理並確認安全，再排除設定載入故障，嘗試重新載入原條目。
+4. **已移除的條目**：未確認關閉時，重試所需的原對應只保留在同一個 Core 程序的記憶體中。用原條目 ID 在重新啟動前重試；可從整合的錯誤日誌找回 ID。成功不會復原條目。若回報輸出已關閉但平台未確認卸載，仍未完成清理。若 Core 已重啟、找不到保留狀態或動作無法執行，不可依賴這個動作；請在現場隔離並確認設備關閉。
+
+## 支援範圍
+
+目前最低要求為 **Home Assistant Core 2026.10.4**，也是本機原生 Core 行為測試所用版本。本機測試使用隔離的模擬設備或資料，未驗證實體接線、繼電器回饋、水流或現場安全裝置；上線前須在現場驗證。
+
+灌溉的軟體時限從第一個允許送出的 ON 指令起算，不等狀態寫入儲存才開始關閉；但底層服務卡住、通訊中斷或主機故障仍可能使關閉延遲或失敗。HA 狀態回報不是實體繼電器動作的證明，這個時限也不是斷電保證。需要可靠停機的設備，須配置不依賴 HA、網路或此整合的硬體切斷、急停或聯鎖。
 
 <!-- ha-marketplace:exclude-start -->
 
-## Installation
+## 安裝
 
-HACS / Marketplace 安裝後，HA 會自動註冊卡片 resource（`/uninus-irrigation-control/card.js?v=<version>`）。
+透過 HACS／Marketplace 安裝；整合會為使用儲存模式的 Lovelace 註冊卡片模組資源（`/uninus-irrigation-control/card.js?v=<version>`）。若在 Lovelace YAML 模式管理資源，請將該模組 URL 加為 `module` 資源，不要重複載入。
 
-<!-- ha-marketplace:exclude-end -->
+## 開發驗證
 
-## 開發
+Phase 3 本機離線驗證：執行時安全測試 36 項、原生 Core 47 項、卡片瀏覽器 9 項，皆通過。這不是現場驗收，也不代表 GitHub Actions 已執行或通過。行為測試工作流程設定於 `push`、`pull_request` 執行以下三套測試（Python 3.14.5）；原生與瀏覽器測試各自使用獨立環境，安全測試不需額外套件。
 
+```sh
+# 原生 Core：設定流程、生命週期、權限與關閉重試
+python -m pip install uv==0.11.19
+uv run --no-project --python 3.14.5 --with homeassistant==2026.10.4 python -B tests/test_native_phase2.py -q
+
+# Chromium：卡片與原生設定的寫入邊界（Ubuntu CI）
+python -m pip install playwright==1.65.3
+python -m playwright install --with-deps chromium
+python -B tests/card_settings_boundary_browser.py -q
+
+# 標準函式庫：灑水執行時的安全與故障回歸
+python -B tests/test_runtime_safety.py -q
 ```
-card YAML → uninus_irrigation_control.sync_field (service) → entry update → switch platform 建立 switch entities → runtime 狀態機
-card → uninus_irrigation_control.get (websocket) → per-zone snapshot → 渲染中
-```
-
-- `frontend/card.js`：自訂 Lovelace 卡（Playful 設計；即時狀態由 websocket 查詢，zones 接 LocalStorage 持久化的 card config）
-- `frontend.py`：靜態檔案服務 + Lovelace resource 自動註冊
-- `websocket.py`：`uninus_irrigation_control/get` — 回傳一個場域的 runtime 快照（zones、phase、enabled、remaining）
-- `zone.py`：zone/field 設定解析與驗證
-- `field_runtime.py`：安全順序的狀態機，含 Store 持久化與重啟還原
-- `switch.py`：依模式產生 per-zone / per-field SwitchEntity
-
-## 已知限制
-
-- 場域設定（zones、interval、duration、motor 綁定）目前透過 `sync_field` service 寫入條目資料；卡片的 Zones 編輯器將在後續版本加入。
-- `sync_field` 的 REST API 在測試 HA 上回傳 500（websocket 路徑正常，frontend 使用 websocket）— REST 驗證為非主路徑。
-- `entry_id` 目前需手動在場域右上選單中複製（尚無原生選單下拉選擇器）。
-
-<!-- ha-marketplace:exclude-start -->
-
-## 設計
-
-卡片採用「Playful」設計（漸層 Hero + 卡片層級 + 活潑動畫）。設定完全由 HA 原生面板設定頁完成，卡片內只顯示狀態。
 
 ## 授權
 
