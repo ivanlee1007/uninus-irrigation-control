@@ -12,5 +12,5 @@
   "documentation": "https://github.com/ivanlee1007/uninus-irrigation-control",
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/ivanlee1007/uninus-irrigation-control/issues",
-  "version": "0.3.7"
+  "version": "0.3.8"
 }
