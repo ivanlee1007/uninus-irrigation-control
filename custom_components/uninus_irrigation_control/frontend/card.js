@@ -390,7 +390,9 @@
       try {
         const data = await this._fetchSnapshot();
         if (this._readFlight !== flight || !this.isConnected || this.config !== config) return;
-        const snap = data?.mode === config.mode && Array.isArray(data.zones) ? data : null;
+        // The entry is the source of truth: render whatever mode the snapshot reports,
+        // even if the dashboard card config still carries an older mode.
+        const snap = Array.isArray(data?.zones) ? data : null;
         this._lastSnapshot = snap;
         this._lastError = !snap;
         const entities = this._hass?.states;
@@ -424,7 +426,7 @@
       const config = this.config;
       if (!config) return;
       const name = config.name;
-      const mode = config.mode;
+      const mode = snap?.mode || config.mode;
       const modeLabel = mode === "linked" ? "連動模式" : "獨立模式";
       const missingEntryId = !config.entry_id;
       const hass = this._hass;
