@@ -13,6 +13,18 @@ from .const import DOMAIN
 _LOGGER = logging.getLogger(__name__)
 
 
+@websocket_api.websocket_command({"type": f"{DOMAIN}/list"})
+def ws_list(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """List actual config entries for authenticated clients, without writes."""
+    runtime = hass.data.get(DOMAIN, {})
+    connection.send_result(msg["id"], [
+        {"entry_id": entry.entry_id, "name": entry.title,
+         "loaded": runtime.get("runtimes", {}).get(str(entry.data.get("field_id") or "")) is not None}
+        for entry in hass.config_entries.async_entries(DOMAIN)
+        if entry.domain == DOMAIN
+    ])
+
+
 def _field_runtime(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict):
     entry = hass.config_entries.async_get_entry(msg["entry_id"])
     if entry is None:
@@ -37,4 +49,5 @@ async def ws_get(hass: HomeAssistant, connection: websocket_api.ActiveConnection
 
 
 def async_register_commands(hass: HomeAssistant) -> None:
+    websocket_api.async_register_command(hass, ws_list)
     websocket_api.async_register_command(hass, ws_get)

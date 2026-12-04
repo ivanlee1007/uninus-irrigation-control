@@ -2,14 +2,21 @@
  * UNiNUS Irrigation Card.
  *
  * Displays one field's status: mode, countdown, valve/motor badges, and
- * per-zone state. The card configures zones through HA's native panel (native
- * card editor) only via sync_field — zones come from the entry's stored data.
- * The card re-renders when HA pushes states.
+ * per-zone state. Editing is done through a custom editor (same file) that
+ * stores zones/timing in the card config; the card syncs them to the
+ * integration through the sync_field service. Runtime state is read from the
+ * uninus_irrigation_control/get websocket command.
+ *
+ * Editor note: the editor renders via innerHTML. All user-supplied values are
+ * rendered through escapeHTML(); static markup contains only fixed labels.
+ * Entity values are bound to <ha-entity-picker> via .value (safe DOM property,
+ * never innerHTML).
  */
 (function () {
   "use strict";
 
   const TAG = "uninus-irrigation-card";
+  const EDITOR_TAG = "uninus-irrigation-card-editor";
 
   const STYLES = `
     :host { display: block; }
@@ -36,6 +43,38 @@
     @media (max-width:420px) { .zone-row { flex-direction:column; align-items:flex-start; } .badges { align-self:stretch; } }
   `;
 
+  const EDITOR_STYLES = `
+    :host { display:block; font-family: "PingFang TC","Microsoft JhengHei","Segoe UI",sans-serif; color:#14283a; }
+    .editor { padding:14px; display:flex; flex-direction:column; gap:12px; }
+    h2 { font-size:16px; margin:0; font-weight:800; color:#01579b; }
+    .notice { padding:9px 11px; background:#ecf9f7; border:1px solid #b9e6de; border-radius:9px; font-size:11.5px; color:#0c5b50; line-height:1.6; }
+    .error { padding:9px 11px; background:#fef2f2; border:1px solid #f1c6c2; border-radius:9px; font-size:11.5px; color:#b42318; line-height:1.6; }
+    .field { display:flex; flex-direction:column; gap:5px; }
+    .field label { font-size:12px; font-weight:700; color:#3c5266; }
+    .field input[type=text], .field input[type=number], .field select { width:100%; min-height:42px; padding:8px 10px; border:1px solid #d8e2ea; border-radius:9px; font:inherit; color:#14283a; background:#fff; box-sizing:border-box; }
+    .field input:focus, .field select:focus { outline:2px solid #00acc1; outline-offset:0; border-color:#00acc1; }
+    .grid-2 { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+    .zones { display:flex; flex-direction:column; gap:10px; }
+    .zone-card { border:1px solid #dbe4ec; border-radius:12px; padding:10px; background:#fafcfe; display:flex; flex-direction:column; gap:8px; }
+    .zone-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+    .zone-head strong { font-size:13px; color:#14283a; }
+    .zone-head .zone-actions { display:flex; gap:6px; }
+    button { font:inherit; font-weight:700; cursor:pointer; border-radius:9px; padding:8px 12px; border:1px solid #d8e2ea; background:#fff; color:#14283a; min-height:36px; }
+    button:hover:not(:disabled) { border-color:#00acc1; color:#01579b; }
+    button:disabled { opacity:.4; cursor:not-allowed; }
+    button.danger { color:#b42318; border-color:#f1c6c2; }
+    button.danger:hover:not(:disabled) { background:#fef3f2; border-color:#b42318; color:#b42318; }
+    button.primary { background:#0288d1; border-color:#0288d1; color:#fff; }
+    button.primary:hover { background:#0277bd; border-color:#0277bd; color:#fff; }
+    .zone-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px 10px; }
+    .zone-grid .field.full { grid-column:1 / -1; }
+    .row { display:flex; gap:8px; align-items:center; }
+    .row.spaced { justify-content:space-between; }
+    .empty { padding:18px 10px; text-align:center; color:#7a8d9e; font-size:13px; border:1px dashed #dbe4ec; border-radius:12px; }
+    ha-entity-picker { display:block; min-height:40px; width:100%; }
+    @media (max-width:520px) { .grid-2, .zone-grid { grid-template-columns:1fr; } }
+  `;
+
   const PHASE_LABEL = {
     valve_opening: "開啟閥門",
     watering: "澆灌中",
@@ -44,6 +83,43 @@
     idle: "閒置",
     error: "失敗",
   };
+
+  const escapeHTML = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  function cleanZone(zone, fallbackName, index) {
+    const z = zone && typeof zone === "object" ? zone : {};
+    const interval = Number(z.interval);
+    const duration = Number(z.duration);
+    return {
+      id: typeof z.id === "string" && z.id.trim() ? z.id.trim() : `zone-${index + 1}`,
+      name: typeof z.name === "string" && z.name.trim() ? z.name.trim() : fallbackName,
+      valve: typeof z.valve === "string" ? z.valve.trim() : "",
+      motor: typeof z.motor === "string" && z.motor.trim() ? z.motor.trim() : null,
+      interval: Number.isFinite(interval) && interval >= 0 ? Math.round(interval) : 3600,
+      duration: Number.isFinite(duration) && duration >= 0 ? Math.round(duration) : 90,
+    };
+  }
+
+  function clean(value) {
+    const zones = Array.isArray(value?.zones) ? value.zones : [];
+    const interval = Number(value?.shared_interval);
+    const duration = Number(value?.shared_duration);
+    return {
+      type: "custom:uninus-irrigation-card",
+      entry_id: typeof value?.entry_id === "string" ? value.entry_id.trim() : "",
+      name: typeof value?.name === "string" && value.name.trim() ? value.name.trim() : "第一場育苗區",
+      mode: value?.mode === "linked" ? "linked" : "independent",
+      zones: zones.map((z, i) => cleanZone(z, `區域 ${i + 1}`, i)),
+      shared_interval: Number.isFinite(interval) && interval >= 0 ? Math.round(interval) : 3600,
+      shared_duration: Number.isFinite(duration) && duration >= 0 ? Math.round(duration) : 90,
+    };
+  }
+
+  const notify = (element) => element.dispatchEvent(new CustomEvent("config-changed", {
+    bubbles: true,
+    composed: true,
+    detail: { config: clean(element.config) },
+  }));
 
   class UninusIrrigationCard extends HTMLElement {
     static getStubConfig() {
@@ -57,47 +133,15 @@
       };
     }
 
-    static getConfigForm() {
-      return {
-        schema: [
-          {
-            name: "entry_id",
-            label: "條目 ID（entry_id）",
-            selector: { text: {} },
-            computeHelper: () => "至「設定 → 裝置與服務 → UNiNUS Irrigation Control」的場域右上選單中點「複製條目 ID」。",
-          },
-          { name: "name", label: "場域名稱", selector: { text: {} }, default: "第一場育苗區" },
-          {
-            name: "mode", label: "模式",
-            selector: {
-              select: {
-                options: [
-                  { value: "independent", label: "獨立模式" },
-                  { value: "linked", label: "連動模式" },
-                ],
-              },
-            },
-            default: "independent",
-          },
-          {
-            name: "shared_interval", label: "共用間隔時間（秒）",
-            selector: { number: { min: 0, step: 60 } },
-            default: 3600,
-            visible: { mode: "linked" },
-          },
-          {
-            name: "shared_duration", label: "共用持續時間（秒）",
-            selector: { number: { min: 0, step: 10 } },
-            default: 90,
-            visible: { mode: "linked" },
-          },
-        ],
-      };
+    static getConfigElement() {
+      return document.createElement(EDITOR_TAG);
     }
 
     setConfig(config) {
       if (!config || typeof config !== "object") throw new Error("Card requires a config object");
-      this.config = config;
+      const next = clean(config);
+      if (this.config && JSON.stringify(next) === JSON.stringify(clean(this.config))) return;
+      this.config = next;
       this._lastSynced = null;
       this._lastError = false;
       this._refresh();
@@ -115,11 +159,11 @@
       if (!this.config.entry_id) return null;
       return {
         entry_id: this.config.entry_id,
-        name: this.config.name || "第一場育苗區",
-        mode: this.config.mode === "linked" ? "linked" : "independent",
-        zones: Array.isArray(this.config.zones) ? this.config.zones : [],
-        shared_interval: Number(this.config.shared_interval) || 3600,
-        shared_duration: Number(this.config.shared_duration) || 90,
+        name: this.config.name,
+        mode: this.config.mode,
+        zones: this.config.zones.map((z) => ({ ...z })),
+        shared_interval: this.config.shared_interval,
+        shared_duration: this.config.shared_duration,
       };
     }
 
@@ -134,10 +178,9 @@
       this._lastSynced = key;
       if (!this._hass || !this._hass.callService) return;
       const payloadCopy = JSON.parse(JSON.stringify(payload));
-      this._hass.callService("uninus_irrigation_control", "sync_field", payloadCopy)
-        .catch((err) => {
-          console.warn("[uninus-irrigation] sync_field failed:", err);
-        });
+      this._hass.callService("uninus_irrigation_control", "sync_field", payloadCopy).catch((err) => {
+        console.warn("[uninus-irrigation] sync_field failed:", err);
+      });
     }
 
     async _fetchSnapshot() {
@@ -164,8 +207,8 @@
     render(snap) {
       const config = this.config;
       if (!config) return;
-      const name = String(config.name || "第一場育苗區");
-      const mode = config.mode === "linked" ? "linked" : "independent";
+      const name = config.name;
+      const mode = config.mode;
       const modeLabel = mode === "linked" ? "連動模式" : "獨立模式";
       const modeMode = mode === "linked" ? "依序澆灌" : "各區獨立";
       const missingEntryId = !config.entry_id;
@@ -189,9 +232,9 @@
       const live = document.createElement("span");
       live.className = "pill live";
       if (missingEntryId) {
-        live.textContent = "未設定條目 ID";
+        live.textContent = "未設定場域";
       } else if (snap) {
-        live.textContent = snap.enabled ? `澆灌中 · ${snap.phase}` : "閒置";
+        live.textContent = snap.enabled ? `澆灌中 · ${PHASE_LABEL[snap.phase] || snap.phase}` : "閒置";
       } else if (this._lastError) {
         live.textContent = "狀態載入失敗";
       } else {
@@ -214,7 +257,7 @@
       if (missingEntryId) {
         const hint = document.createElement("div");
         hint.className = "placeholder";
-        hint.textContent = "請先在條目 ID 欄填入 entry_id。可在場域建立後，在「設定 → 裝置與服務 → UNiNUS Irrigation Control」的場域右上選單中點「複製條目 ID」。";
+        hint.textContent = "請先在卡片設定中選擇要顯示的場域（entry）。場域需要先在「設定 → 裝置與服務 → UNiNUS Irrigation Control」建立。";
         body.appendChild(hint);
       } else if (snap && Array.isArray(snap.zones)) {
         const list = document.createElement("div");
@@ -258,7 +301,7 @@
 
       const note = document.createElement("div");
       note.className = "note";
-      note.textContent = "狀態來自場域條目 · UNiNUS Irrigation Card · 0.3.2";
+      note.textContent = "狀態來自場域條目 · UNiNUS Irrigation Card";
       card.appendChild(body);
       card.appendChild(note);
 
@@ -266,14 +309,280 @@
     }
   }
 
+  class IrrigationCardEditor extends HTMLElement {
+    constructor() {
+      super();
+      this.attachShadow({ mode: "open" });
+      this.config = null;
+      this.entries = null;
+      this.error = "";
+      this._shadowRootBound = false;
+      this._readRequest = 0;
+    }
+
+    connectedCallback() {
+      this._bind();
+      this._loadEntries();
+    }
+
+    set hass(hass) {
+      this._hass = hass;
+      if (this.config && !this.entries) this._loadEntries();
+      this._render();
+    }
+
+    get hass() {
+      return this._hass;
+    }
+
+    setConfig(config) {
+      const next = clean(config);
+      if (this.config && JSON.stringify(next) === JSON.stringify(clean(this.config))) return;
+      this.config = next;
+      this._render();
+    }
+
+    invalidate() {
+      // no-op; kept for symmetry
+    }
+
+    _loadEntries() {
+      if (!this._hass || !this._hass.callWS) {
+        this.entries = [];
+        this._render();
+        return Promise.resolve();
+      }
+      const request = ++this._readRequest;
+      this.error = "";
+      return this._hass.callWS({ type: "uninus_irrigation_control/list" })
+        .then((list) => {
+          if (request !== this._readRequest) return;
+          this.entries = Array.isArray(list) ? list : [];
+          if (this.config && !this.config.entry_id && this.entries.length) {
+            this.config.entry_id = this.entries[0].entry_id;
+            notify(this);
+          }
+          this._render();
+        })
+        .catch((err) => {
+          if (request !== this._readRequest) return;
+          console.warn("[uninus-irrigation] list failed:", err);
+          this.entries = [];
+          this.error = "無法讀取場域清單：請確認場域條目已存在";
+          this._render();
+        });
+    }
+
+    _notify() {
+      notify(this);
+    }
+
+    _setField(field, value) {
+      if (!this.config) return;
+      this.config[field] = value;
+      this._notify();
+    }
+
+    _setZoneField(index, field, value) {
+      if (!this.config) return;
+      const zones = [...this.config.zones];
+      if (!zones[index]) return;
+      zones[index] = { ...zones[index], [field]: value };
+      this.config.zones = zones;
+      this._notify();
+    }
+
+    _addZone() {
+      if (!this.config) return;
+      this.config.zones = [...this.config.zones, cleanZone({}, `區域 ${this.config.zones.length + 1}`, this.config.zones.length)];
+      this._notify();
+      this._render();
+    }
+
+    _removeZone(index) {
+      if (!this.config) return;
+      if (index < 0 || index >= this.config.zones.length) return;
+      this.config.zones = this.config.zones.filter((_, i) => i !== index);
+      this._notify();
+      this._render();
+    }
+
+    _moveZone(index, offset) {
+      if (!this.config) return;
+      const next = index + offset;
+      if (next < 0 || next >= this.config.zones.length) return;
+      const zones = [...this.config.zones];
+      [zones[index], zones[next]] = [zones[next], zones[index]];
+      this.config.zones = zones;
+      this._notify();
+      this._render();
+    }
+
+    _entryMarkup() {
+      const entries = this.entries ?? [];
+      const current = this.config?.entry_id || "";
+      const options = entries.map((entry) => {
+        const sel = entry.entry_id === current ? " selected" : "";
+        const loaded = entry.loaded ? "" : "（未載入）";
+        return `<option value="${escapeHTML(entry.entry_id)}"${sel}>${escapeHTML(entry.name)}${escapeHTML(loaded)}</option>`;
+      }).join("");
+      const savedMissing = current && !entries.some((e) => e.entry_id === current)
+        ? `<option value="${escapeHTML(current)}" selected disabled>已儲存場域不存在</option>`
+        : "";
+      const empty = !entries.length
+        ? `<option value="">尚無場域（請先建立）</option>`
+        : "";
+      return `<div class="field"><label>場域</label><select aria-label="場域" data-field="entry_id"><option value="">請選擇場域</option>${savedMissing}${options}${empty}</select></div>`;
+    }
+
+    _zonesMarkup() {
+      const zones = this.config?.zones ?? [];
+      const linked = this.config?.mode === "linked";
+      if (!zones.length) return `<div class="empty">尚未設定區域（可點下方「＋ 新增區域」）</div>`;
+      return zones.map((zone, index) => {
+        const headAction = linked
+          ? `<button data-action="up" data-index="${index}" ${index === 0 ? "disabled" : ""} aria-label="上移">↑</button><button data-action="down" data-index="${index}" ${index === zones.length - 1 ? "disabled" : ""} aria-label="下移">↓</button>`
+          : "";
+        const timeField = linked
+          ? `<div class="field"><label>區域持續時間（秒）</label><input type="number" min="0" step="10" data-field="duration" data-index="${index}" value="${escapeHTML(zone.duration)}"></div>`
+          : `<div class="field"><label>間隔（秒）</label><input type="number" min="0" step="60" data-field="interval" data-index="${index}" value="${escapeHTML(zone.interval)}"></div><div class="field"><label>持續時間（秒）</label><input type="number" min="0" step="10" data-field="duration" data-index="${index}" value="${escapeHTML(zone.duration)}"></div>`;
+        return `<div class="zone-card">
+            <div class="zone-head">
+              <strong>區域 ${index + 1}</strong>
+              <div class="zone-actions">
+                ${headAction}
+                <button class="danger" data-action="remove" data-index="${index}" aria-label="移除區域">✕</button>
+              </div>
+            </div>
+            <div class="zone-grid">
+              <div class="field"><label>名稱</label><input type="text" data-field="name" data-index="${index}" value="${escapeHTML(zone.name)}"></div>
+              ${timeField}
+              <div class="field full"><label>電磁閥（switch 實體，必填）</label><ha-entity-picker aria-label="電磁閥" data-field="valve" data-index="${index}"></ha-entity-picker></div>
+              <div class="field full"><label>馬達（switch 實體，選填）</label><ha-entity-picker aria-label="馬達" data-field="motor" data-index="${index}"></ha-entity-picker></div>
+            </div>
+          </div>`;
+      }).join("");
+    }
+
+    _render() {
+      if (!this.shadowRoot) return;
+      const config = this.config;
+      if (!config) {
+        this.shadowRoot.innerHTML = `<style>${EDITOR_STYLES}</style><section class="editor"><h2>UNiNUS Irrigation 卡片</h2><div class="notice">尚未設定卡片</div></section>`;
+        return;
+      }
+      if (this.error) {
+        this.shadowRoot.innerHTML = `<style>${EDITOR_STYLES}</style><section class="editor"><h2>UNiNUS Irrigation 卡片</h2><div class="error">${escapeHTML(this.error)}</div></section>`;
+        return;
+      }
+      if (this.entries === null && !config.entry_id) {
+        this.shadowRoot.innerHTML = `<style>${EDITOR_STYLES}</style><section class="editor"><h2>UNiNUS Irrigation 卡片</h2><div class="notice">正在讀取場域清單…</div></section>`;
+        return;
+      }
+      const linked = config.mode === "linked";
+      this.shadowRoot.innerHTML = `<style>${EDITOR_STYLES}</style><section class="editor">
+        <h2>UNiNUS Irrigation 卡片</h2>
+        <div class="notice">場域由「設定 → 裝置與服務 → UNiNUS Irrigation Control」建立。此處只設定卡片顯示的資訊、每區的閥門/馬達綁定與計時。</div>
+        ${this._entryMarkup()}
+        <div class="field"><label>場域名稱</label><input type="text" data-field="name" value="${escapeHTML(config.name)}"></div>
+        <div class="field"><label>模式</label><select data-field="mode">
+          <option value="independent"${config.mode === "independent" ? " selected" : ""}>獨立模式（每區獨立計時）</option>
+          <option value="linked"${linked ? " selected" : ""}>連動模式（區域依序澆灌，共用間隔/時間）</option>
+        </select></div>
+        ${linked ? `<div class="grid-2">
+          <div class="field"><label>共用間隔（秒）</label><input type="number" min="0" step="60" data-field="shared_interval" value="${escapeHTML(config.shared_interval)}"></div>
+          <div class="field"><label>共用持續時間（秒）</label><input type="number" min="0" step="10" data-field="shared_duration" value="${escapeHTML(config.shared_duration)}"></div>
+        </div>` : ""}
+        <div class="field"><label>區域</label></div>
+        <div class="zones">${this._zonesMarkup()}</div>
+        <div class="row"><button class="primary" data-action="add">＋ 新增區域</button></div>
+      </section>`;
+      // Wire entity pickers after render (value is set via DOM property, never innerHTML)
+      this.shadowRoot.querySelectorAll("ha-entity-picker").forEach((picker) => {
+        const field = picker.dataset.field;
+        const index = Number(picker.dataset.index);
+        const zone = config.zones[index];
+        picker.hass = this.hass;
+        picker.allowCustomEntity = true;
+        const initial = field === "motor" ? (zone?.motor || "") : (zone?.valve || "");
+        picker.value = initial;
+        picker.label = field === "motor" ? "馬達" : "電磁閥";
+      });
+    }
+
+    _bind() {
+      if (this._shadowRootBound) return;
+      if (!this.shadowRoot) return;
+      this._shadowRootBound = true;
+      this.shadowRoot.addEventListener("input", (e) => this._handleField(e));
+      this.shadowRoot.addEventListener("change", (e) => this._handleField(e));
+      this.shadowRoot.addEventListener("value-changed", (e) => this._handlePicker(e));
+      this.shadowRoot.addEventListener("click", (e) => this._handleClick(e));
+    }
+
+    _handleField(event) {
+      const target = event.target;
+      if (!target?.dataset) return;
+      if (target.tagName === "HA-ENTITY-PICKER") return;
+      const field = target.dataset.field;
+      if (!field) return;
+      const index = Number(target.dataset.index);
+      if (target.tagName === "SELECT") {
+        if (field === "entry_id" || field === "mode") {
+          this._setField(field, target.value);
+        }
+        return;
+      }
+      if (field === "name" || field === "shared_interval" || field === "shared_duration") {
+        this._setField(field, field === "name" ? target.value : Math.max(0, Math.round(Number(target.value) || 0)));
+        return;
+      }
+      if (!Number.isNaN(index) && isZoneField(field)) {
+        const value = field === "name" ? target.value : Math.max(0, Math.round(Number(target.value) || 0));
+        this._setZoneField(index, field, value);
+      }
+    }
+
+    _handlePicker(event) {
+      const target = event.target;
+      if (!target?.dataset) return;
+      const field = target.dataset.field;
+      if (field !== "valve" && field !== "motor") return;
+      const index = Number(target.dataset.index);
+      if (Number.isNaN(index)) return;
+      const value = typeof event.detail?.value === "string" ? event.detail.value.trim() : "";
+      if (field === "motor") {
+        this._setZoneField(index, "motor", value || null);
+      } else {
+        this._setZoneField(index, "valve", value);
+      }
+    }
+
+    _handleClick(event) {
+      const button = event.target.closest?.("button[data-action]");
+      if (!button) return;
+      const action = button.dataset.action;
+      const index = Number(button.dataset.index);
+      if (action === "add") this._addZone();
+      else if (action === "remove") this._removeZone(index);
+      else if (action === "up") this._moveZone(index, -1);
+      else if (action === "down") this._moveZone(index, 1);
+    }
+  }
+
+  function isZoneField(field) {
+    return field === "name" || field === "duration" || field === "interval";
+  }
+
   if (!customElements.get(TAG)) customElements.define(TAG, UninusIrrigationCard);
+  if (!customElements.get(EDITOR_TAG)) customElements.define(EDITOR_TAG, IrrigationCardEditor);
 
   window.customCards = window.customCards || [];
   if (!window.customCards.some((c) => c.type === "uninus-irrigation-card")) {
     window.customCards.push({
       type: "uninus-irrigation-card",
       name: "UNiNUS Irrigation",
-      description: "顯示灑水場域狀態：獨立/連動，區域間隔/持續計時，依 HA 原生卡片編輯模式提供設定。",
+      description: "獨立/連動模式的場域灑水控制：即時狀態、倒數、閥門/馬達徽章，含自訂場域配置器。",
       preview: false,
     });
   }
