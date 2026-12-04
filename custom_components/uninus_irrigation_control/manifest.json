@@ -1,6 +1,10 @@
 {
   "domain": "uninus_irrigation_control",
   "name": "UNiNUS Irrigation Control",
+  "after_dependencies": [
+    "http",
+    "lovelace"
+  ],
   "categories": [
     "garden_plants"
   ],
@@ -9,10 +13,6 @@
   ],
   "config_flow": true,
   "dependencies": [],
-  "after_dependencies": [
-    "http",
-    "lovelace"
-  ],
   "documentation": "https://github.com/ivanlee1007/uninus-irrigation-control",
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/ivanlee1007/uninus-irrigation-control/issues",
