@@ -49,7 +49,7 @@
       },
       "reconfigure": {
         "title": "重新設定場域",
-        "description": "「連動（共用計時）」使用共用時間；其他模式使用各區自己的時間。此步驟不會儲存。",
+        "description": "「連動（共用計時）」使用共用時間；其他模式使用各區自己的時間。此步驟不會儲存。如果舊輸出沒有儲存設備身分，請在區域編輯器選取新輸出或移除舊對應；目前使用同一實體 ID 的開關不等於舊設備。",
         "data": {
           "name": "場域名稱",
           "mode": "模式",
@@ -70,11 +70,30 @@
           "name": "區域名稱",
           "valve": "電磁閥開關",
           "motor": "馬達開關（選填）",
+          "replacement_valve": "沿用舊實體 ID 的新電磁閥（請在此選取，並將電磁閥開關欄留空）",
+          "replacement_motor": "沿用舊實體 ID 的新馬達（請在此選取，並將馬達開關欄留空）",
+          "commission_valve": "將沿用舊實體 ID 的目前電磁閥設為新輸出（請將電磁閥開關欄留空）",
+          "commission_motor": "將沿用舊實體 ID 的目前馬達設為新輸出（請將馬達開關欄留空）",
           "interval": "間隔（秒）",
           "duration": "持續時間（秒）",
           "position": "區域順序（由 1 起算）",
           "remove": "移除此區域"
         }
+      },
+      "replace_isolated_outputs": {
+        "title": "確認停用故障輸出",
+        "description": "要移除的舊輸出：{outputs}。若舊設定只有名稱，這些只是舊地址，不代表已驗證的設備身分。即使新設備沿用相同的實體 ID，也須在現場確認舊接線已實體隔離或拆除，無法再驅動泵閥。Home Assistant 狀態回報不能證明實體隔離。尚未解決的舊輸出：{unresolved}。確認不會控制設備或自動重啟。",
+        "data": {"isolated": "我已在現場確認所有列為移除的舊輸出均已實體隔離或拆除"}
+      },
+      "settle_recovered_outputs": {
+        "title": "保留已恢復的輸出，不變更設備對應",
+        "description": "已恢復的輸出：{outputs}。Home Assistant 會檢查輸出是否與原先儲存的身分相符，且回報為關閉。這項檢查無法證明設備已實體隔離，也不會操作設備。此場域在本次執行期間仍無法啟動灌溉；請確認安全後再手動重新啟動 Home Assistant。",
+        "data": {"settled": "保留原設備對應，並儲存恢復結果供下次啟動使用"}
+      },
+      "commission_legacy_outputs": {
+        "title": "確認啟用新輸出對應",
+        "description": "新輸出：{outputs}。請核對開關及接線確實對應所選區域。新輸出必須回報關閉，但此回報無法證明舊接線的狀態。儲存不會控制設備，新對應在本次 Home Assistant 執行期間不會啟用。",
+        "data": {"commissioned": "我已核對上列新輸出對應，並確認要啟用這些新對應"}
       },
       "remove_zone": {
         "title": "確認移除區域",
@@ -91,8 +110,18 @@
       "invalid_existing_config": "現有設定無法讀取；未變更任何區域。",
       "config_changed": "場域設定已變更，請重新開啟表單。",
       "entry_not_loaded": "場域尚未載入。請先處理條目狀態，再重新設定。",
+      "reconfigure_failed_unload": "場域卸載失敗，無法套用設定，原設備對應已保留。請先在現場確認泵閥安全並恢復設備狀態回報，再執行此整合的「重試安全停止」。只有安全停止成功後，才能重新啟動 Home Assistant，再重新設定場域。",
       "reload_failed": "未套用設定，原設備對應已保留。若停止失敗，請排除設備問題並使用「重試安全停止」，確認停止後再重新啟動 Home Assistant；否則請重新載入原場域。",
-      "reconfigure_successful": "設定已套用。"
+      "reconfigure_successful": "設定已套用。",
+      "replacement_saved_restart": "新對應已儲存，尚未啟用。請保持舊輸出隔離並手動重新啟動 Home Assistant。重啟後確認新對應與泵閥狀態；灌溉不會自動恢復。",
+      "config_persistence_uncertain": "無法驗證已儲存的設定。請在現場確保設備安全。在獨立確認已儲存的設定前，請勿重新啟動 Home Assistant，也不要假定新對應已啟用。",
+      "partial_replacement_saved_restart": "已儲存部分更換。請保持已移除的舊設備實體隔離，並且不要刪除此整合條目。未排除故障的設備可能仍在通電，請安排現場處理。確認安全後再手動重新啟動 Home Assistant，並回到「重新設定」完成處理。在所有舊輸出問題解決前，此場域無法啟動灌溉。",
+      "isolation_not_confirmed": "未確認舊輸出已實體隔離，未儲存任何變更。",
+      "recovery_not_confirmed": "未確認恢復，未儲存任何變更。",
+      "commissioning_not_confirmed": "未確認新輸出對應，未儲存任何變更。",
+      "unverified_legacy_binding": "有舊輸出未儲存可驗證的設備身分。請重新開啟「重新設定」，移除舊對應、改選另一個開關，或使用畫面提供的獨立新輸出欄位。須在現場確認舊接線已實體隔離；目前開關的關閉回報不能證明舊接線已隔離。",
+      "recovery_settled_restart": "已儲存恢復結果，設備對應未變更。此場域須手動重新啟動 Home Assistant 才能恢復使用。請在重啟後確認設備狀態；灌溉不會自動恢復。",
+      "replacement_not_safe": "未儲存。若要保留原設備對應，請維持設定不變，並恢復所有與原先儲存身分相符的輸出之關閉回報。否則，請至少移除或更換一個故障輸出，並將尚未處理的輸出保留在原有區域及用途。請等候灌溉、停止及狀態寫入程序結束。"
     },
     "error": {
       "selection_changed": "已選取的輸出已變更或移除。請選擇其他輸出，或重新開啟表單並確認要選取的開關。",

@@ -26,27 +26,27 @@ def ws_list(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg
     ])
 
 
-def _field_runtime(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict):
-    entry = hass.config_entries.async_get_entry(msg["entry_id"])
-    if entry is None or entry.domain != DOMAIN:
-        connection.send_error(msg["id"], "not_found", "場域條目不存在")
-        return None
-    runtime = _ready(entry)
-    if runtime is None:
-        connection.send_error(msg["id"], "not_loaded", "場域尚未載入")
-        return None
-    return runtime
-
-
 @websocket_api.websocket_command({"type": f"{DOMAIN}/get", probatio.Required("entry_id"): str})
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_get(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
-    """Return the current runtime snapshot for one loaded entry."""
-    runtime = _field_runtime(hass, connection, msg)
-    if runtime is None:
+    """Return live status and a configuration baseline for one loaded entry."""
+    from . import _config_revision
+
+    entry = hass.config_entries.async_get_entry(msg["entry_id"])
+    if entry is None or entry.domain != DOMAIN:
+        connection.send_error(msg["id"], "not_found", "場域條目不存在")
         return
-    connection.send_result(msg["id"], runtime.snapshot())
+    runtime = _ready(entry)
+    if runtime is None:
+        connection.send_error(msg["id"], "not_loaded", "場域尚未載入")
+        return
+    # Runtime zones keep effective timers for dashboards. Editing must use
+    # configured zone values, which may differ in shared-timing mode.
+    connection.send_result(msg["id"], runtime.snapshot() | {
+        "config_zones": [zone.as_dict() for zone in runtime.config.zones],
+        "config_revision": _config_revision(entry),
+    })
 
 
 def async_register_commands(hass: HomeAssistant) -> None:

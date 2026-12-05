@@ -92,10 +92,16 @@ class NativePhase2(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(row.entity_id, f"switch.{object_id}")
             hass.states.async_set(row.entity_id, "off")
 
-    async def seed(self):
+    async def seed(self, *, unproven=()):
+        # Synthetic commissioned topology: save the registry proofs before
+        # activating it. Name-only tests explicitly omit the affected proofs.
+        targets = {z[role] for z in ZONES for role in ("valve", "motor") if z[role]}
+        proofs = {target: list(self.module._output_identity(self.hass, target))
+                  for target in targets - set(unproven)}
         entry = ConfigEntry(version=1, minor_version=1, domain=DOMAIN, title="Legacy", source="user",
                             data={"field_id": "legacy", "name": "Legacy", "mode": "independent",
-                                  "zones": ZONES, "shared_interval": 222, "shared_duration": 22},
+                                  "zones": ZONES, "shared_interval": 222, "shared_duration": 22,
+                                  "output_identities": proofs},
                             options={"keep": "options"}, unique_id="legacy", discovery_keys={},
                             subentries_data=[])
         await self.hass.config_entries.async_add(entry)
@@ -438,6 +444,14 @@ class NativePhase2(unittest.IsolatedAsyncioTestCase):
         zones = {z["id"]: z for z in entry.data["zones"]}
         self.assertEqual(zones["old-a"]["valve"], "switch.fixture_e", entry.data["zones"])
         self.assertIsNone(zones["old-a"]["motor"], entry.data["zones"])
+        self.assertIsNone(next(z for z in entry.runtime_data.config.zones if z.id == "old-a").motor)
+        fresh = await flows.async_init(DOMAIN, context={"source": "reconfigure", "entry_id": entry.entry_id})
+        fresh = await flows.async_configure(fresh["flow_id"], {"name": "Legacy", "mode": "independent",
+                                                               "shared_interval": 222, "shared_duration": 22})
+        fresh = await flows.async_configure(fresh["flow_id"], {"action": "old-a"})
+        self.assertEqual(fresh["step_id"], "zone", fresh)
+        motor_key, = (key for key in fresh["data_schema"].schema if str(key) == "motor")
+        self.assertIsNone(motor_key.description)
 
     async def test_native_reconfigure_preserves_order_and_ids(self):
         entry = await self.seed()
@@ -469,6 +483,7 @@ class NativePhase2(unittest.IsolatedAsyncioTestCase):
             row = registry.async_get(target)
             proofs[target] = [row.id, row.platform, row.unique_id, row.config_entry_id]
         self.assertEqual(data.pop("output_identities"), proofs)
+        self.assertRegex(data.pop("config_activation"), r"^[0-9a-f]{32}$")
         self.assertEqual(entry.runtime_data.config.as_dict(), data)
 
     async def test_new_draft_add_remove_and_switch_mode(self):
@@ -570,6 +585,12 @@ class NativePhase2(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(dict(entry.data), saved)
         self.assertEqual(entry.title, "Legacy")
         self.assertEqual(self.hass.states.get("switch.fixture_e").state, "on")
+        before_reopen = list(commands)
+        recovery = await flow.async_init(DOMAIN, context={"source": "reconfigure", "entry_id": entry.entry_id})
+        self.assertEqual(recovery.get("step_id"), "reconfigure", recovery)
+        flow.async_abort(recovery["flow_id"])
+        self.assertEqual(commands, before_reopen)
+        self.assertEqual(dict(entry.data), saved)
         allow_motor_off = True
         await self.hass.services.async_call(DOMAIN, "retry_shutdown", {"entry_id": entry.entry_id}, blocking=True)
         self.assertEqual(self.hass.states.get("switch.fixture_p").state, "off")
@@ -591,7 +612,7 @@ class NativePhase2(unittest.IsolatedAsyncioTestCase):
         async def fail_platform(*args):
             raise HomeAssistantError("simulated native switch platform setup failure")
 
-        call = {"entry_id": entry.entry_id, **original_config, "name": "Candidate"}
+        call = {"entry_id": entry.entry_id, **entry.runtime_data.config.as_dict(), "name": "Candidate"}
         call.pop("field_id")
         with (patch.object(switch_module, "async_setup_entry", fail_platform),
               patch.object(self.module.EntryRuntime, "resume_after_restart", trace_resume)):
@@ -602,7 +623,8 @@ class NativePhase2(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(entry.state, ConfigEntryState.SETUP_ERROR)
         self.assertFalse(hasattr(entry, "runtime_data"))
         self.assertTrue(await self.hass.config_entries.async_reload(entry.entry_id))
-        self.assertEqual(entry.runtime_data.config.as_dict(), original_config)
+        self.assertEqual(entry.runtime_data.config, self.module.parse_field_config(original_config))
+        self.assertEqual(dict(entry.data), original_config)
 
     async def test_legacy_sync_admin_and_owned_domain(self):
         entry = await self.seed()
@@ -610,7 +632,7 @@ class NativePhase2(unittest.IsolatedAsyncioTestCase):
         regular = await self.hass.auth.async_create_user("Regular", group_ids=[GROUP_ID_USER])
         admin = await self.hass.auth.async_create_user("Admin", group_ids=[GROUP_ID_ADMIN])
         original = dict(entry.data)
-        call = {"entry_id": entry.entry_id, **original, "name": "Not applied"}
+        call = {"entry_id": entry.entry_id, **entry.runtime_data.config.as_dict(), "name": "Not applied"}
         call.pop("field_id")
         with self.assertRaises(Unauthorized):
             await self.hass.services.async_call(DOMAIN, "sync_field", call, blocking=True,
@@ -724,7 +746,8 @@ class NativePhase2(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(hasattr(entry, "runtime_data"))
         self.assertFalse(any(p.config_entry is entry for p in async_get_platforms(self.hass, DOMAIN)))
         self.assertTrue(await self.hass.config_entries.async_reload(entry.entry_id))
-        self.assertEqual(entry.runtime_data.config.as_dict(), original_config)
+        self.assertEqual(entry.runtime_data.config, self.module.parse_field_config(original_config))
+        self.assertEqual(dict(entry.data), original_config)
         self.assertEqual(commands, [])
         await self.hass.async_stop()  # Core's real final-write stage flushes ConfigEntries.
         saved_path = Path(self.hass.config.path(".storage", "core.config_entries"))
@@ -996,6 +1019,123 @@ class NativePhase2(unittest.IsolatedAsyncioTestCase):
         await self.hass.services.async_call(DOMAIN, "retry_shutdown", {"entry_id": entry.entry_id}, blocking=True)
         self.assertTrue(runtime.shutdown_confirmed)
         self.assertEqual(commands, [])
+
+    async def test_failed_unload_can_replace_permanently_lost_motor_after_isolation(self):
+        await self.check_isolated_motor_recovery("switch.fixture_new")
+
+    async def test_failed_unload_can_clear_permanently_lost_optional_motor_after_isolation(self):
+        await self.check_isolated_motor_recovery(None)
+
+    async def check_isolated_motor_recovery(self, replacement):
+        from homeassistant.helpers.storage import Store
+
+        commands = self.record_fixture_outputs()
+        entry = await self.seed()
+        self.assertTrue(await self.hass.config_entries.async_unload(entry.entry_id))
+        old_store = Store(self.hass, 1, f"{DOMAIN}.legacy", atomic_writes=True)
+        await old_store.async_save({"zones": {"old-a": {"phase": "watering", "touched": True}}})
+        self.hass.states.async_set("switch.fixture_p", "unavailable")
+        self.assertTrue(await self.hass.config_entries.async_setup(entry.entry_id))
+        if replacement is not None:
+            with self.assertLogs(f"custom_components.{DOMAIN}", level="ERROR"):
+                self.assertFalse(await self.hass.config_entries.async_unload(entry.entry_id))
+            self.assertEqual(entry.state, ConfigEntryState.FAILED_UNLOAD)
+        else:
+            self.assertEqual(entry.state, ConfigEntryState.LOADED)
+        old = entry.runtime_data
+        before = dict(entry.data)
+        flow = self.hass.config_entries.flow
+
+        async def draft():
+            f = await flow.async_init(DOMAIN, context={"source": "reconfigure", "entry_id": entry.entry_id})
+            self.assertEqual(f.get("step_id"), "reconfigure", f)
+            fid = f["flow_id"]
+            await flow.async_configure(fid, {"name": "Legacy", "mode": "independent",
+                                            "shared_interval": 222, "shared_duration": 22})
+            await flow.async_configure(fid, {"action": "old-a"})
+            zone = {"name": "East", "valve": "switch.fixture_e", "interval": 234,
+                    "duration": 23, "position": 1}
+            if replacement is not None:
+                zone["motor"] = replacement
+            await flow.async_configure(fid, zone)
+            f = await flow.async_configure(fid, {"action": "save"})
+            self.assertEqual(f.get("step_id"), "replace_isolated_outputs", f)
+            self.assertEqual(f["description_placeholders"]["outputs"], "switch.fixture_p")
+            return fid
+
+        fid = await draft()
+        self.assertEqual(entry.state, ConfigEntryState.FAILED_UNLOAD)
+        old_bytes = Path(old_store.path).read_bytes()
+        self.assertTrue(json.loads(old_bytes)["data"]["zones"]["old-a"]["touched"])
+        result = await flow.async_configure(fid, {"isolated": False})
+        self.assertEqual(result.get("reason"), "isolation_not_confirmed", result)
+        self.assertEqual(dict(entry.data), before)
+        if replacement is not None:
+            fid = await draft()
+            self.hass.states.async_set(replacement, "on")
+            result = await flow.async_configure(fid, {"isolated": True})
+            self.assertEqual(result.get("reason"), "replacement_not_safe", result)
+            self.assertEqual(dict(entry.data), before)
+            self.hass.states.async_set(replacement, "off")
+        fid = await draft()
+        result = await flow.async_configure(fid, {"isolated": True})
+        self.assertEqual(result.get("reason"), "replacement_saved_restart", result)
+        self.assertEqual(entry.state, ConfigEntryState.FAILED_UNLOAD)
+        self.assertFalse(old.ready)
+        self.assertEqual(entry.data["zones"][0]["motor"], replacement)
+        self.assertEqual(Path(old_store.path).read_bytes(), old_bytes)
+        self.assertEqual(commands, [])
+        with self.assertRaisesRegex(HomeAssistantError, "Replacement saved"):
+            await self.hass.services.async_call(DOMAIN, "retry_shutdown", {"entry_id": entry.entry_id}, blocking=True)
+        self.assertEqual(commands, [])
+        await self.hass.async_stop()
+
+        # Start a fresh native Core from the same on-disk ConfigEntries and checkpoint.
+        root = self.hass.config.config_dir
+        new_hass = HomeAssistant(root)
+        self.addAsyncCleanup(new_hass.async_stop)
+        frame.async_setup(new_hass)
+        loader.async_setup(new_hass)
+        new_hass.config_entries = ConfigEntries(new_hass, {})
+        await new_hass.config_entries.async_initialize()
+        dr.async_setup(new_hass)
+        await dr.async_load(new_hass)
+        await er.async_load(new_hass)
+        new_hass.auth = await auth_manager_from_config(new_hass, [{"type": "homeassistant"}], [])
+        from types import SimpleNamespace
+        from homeassistant.components.lovelace.const import LOVELACE_DATA, MODE_YAML
+        from homeassistant.helpers import translation
+        translation.async_setup(new_hass)
+        new_hass.data[LOVELACE_DATA] = SimpleNamespace(resource_mode=MODE_YAML)
+        new_hass.config.skip_pip = True
+        new_hass.config.components.update(("frontend", "http"))
+
+        async def record(call):
+            commands.append((call.service, call.data["entity_id"]))
+
+        for service in ("turn_on", "turn_off"):
+            new_hass.services.async_register("switch", service, record)
+        for target in ("switch.fixture_e", "switch.fixture_w", "switch.fixture_new"):
+            new_hass.states.async_set(target, "off")
+        new_hass.states.async_set("switch.fixture_p", "unavailable")
+        self.assertTrue(await async_setup_component(new_hass, DOMAIN, {}))
+        await new_hass.async_start()
+        restored = new_hass.config_entries.async_get_entry(entry.entry_id)
+        self.assertEqual(restored.state, ConfigEntryState.LOADED)
+        self.assertEqual(restored.runtime_data.config.zones[0].motor, replacement)
+        self.assertFalse(restored.runtime_data.zone_snapshot("old-a")["enabled"])
+        self.assertEqual(commands, [])
+        reopened = await new_hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": "reconfigure", "entry_id": restored.entry_id},
+        )
+        self.assertEqual(reopened.get("step_id"), "reconfigure")
+        native_flow = new_hass.config_entries.flow
+        fid = reopened["flow_id"]
+        await native_flow.async_configure(fid, {"name": "Legacy", "mode": "independent",
+                                               "shared_interval": 222, "shared_duration": 22})
+        zone_form = await native_flow.async_configure(fid, {"action": "old-a"})
+        motor, = (key for key in zone_form["data_schema"].schema if str(key) == "motor")
+        self.assertEqual((motor.description or {}).get("suggested_value"), replacement)
 
     async def test_bad_startup_checkpoint_is_not_cleared_by_setup_rollback(self):
         from homeassistant.helpers.storage import Store

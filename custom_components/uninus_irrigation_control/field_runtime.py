@@ -957,8 +957,7 @@ class FieldRuntime:
                 armed = st.enabled
                 st.enabled = False
                 suspect = tuple(z for z in zones if any(
-                    entity_id and (state := self.hass.states.get(entity_id)) is not None
-                    and state.state == "on" for entity_id in (z.valve, z.motor)
+                    entity_id and self._reports(entity_id, "on") for entity_id in (z.valve, z.motor)
                 ))
                 legacy_suspect = armed or st.phase not in _QUIESCENT_PHASES or key in self._touched
                 if not (legacy_suspect or suspect):

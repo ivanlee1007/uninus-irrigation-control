@@ -49,7 +49,7 @@
       },
       "reconfigure": {
         "title": "Reconfigure field",
-        "description": "Linked (shared timing) uses shared times. Other modes use each zone’s own settings. This step does not save changes.",
+        "description": "Linked (shared timing) uses shared times. Other modes use each zone’s own settings. This step does not save changes. If a legacy output has no saved identity, use the zone editor to select a new output or remove the old mapping; its current entity ID occupant is not trusted as the old device.",
         "data": {
           "name": "Field name",
           "mode": "Mode",
@@ -70,11 +70,30 @@
           "name": "Zone name",
           "valve": "Valve switch",
           "motor": "Motor switch (optional)",
+          "replacement_valve": "New valve reusing the old entity ID (select it here; leave Valve switch blank)",
+          "replacement_motor": "New motor reusing the old entity ID (select it here; leave Motor switch blank)",
+          "commission_valve": "Commission the current valve at the legacy entity ID (leave Valve switch blank)",
+          "commission_motor": "Commission the current motor at the legacy entity ID (leave Motor switch blank)",
           "interval": "Interval (seconds)",
           "duration": "Duration (seconds)",
           "position": "Position (starting at 1)",
           "remove": "Remove this zone"
         }
+      },
+      "replace_isolated_outputs": {
+        "title": "Confirm failed outputs are isolated",
+        "description": "Old outputs to retire: {outputs}. For name-only legacy mappings these are old addresses, not verified device identities. Verify on site that the old wiring has been physically isolated or removed and cannot actuate pumps or valves, even if a new output now uses the same entity ID. Home Assistant feedback is not proof of isolation. Still unresolved: {unresolved}. Confirmation does not operate equipment or restart Home Assistant.",
+        "data": {"isolated": "I verified on site that every old output listed for retirement is physically isolated or removed"}
+      },
+      "settle_recovered_outputs": {
+        "title": "Keep recovered outputs without changing wiring",
+        "description": "Recovered outputs: {outputs}. Home Assistant verifies the original saved identities and their OFF feedback. This does not prove physical isolation or operate equipment. The field stays disabled in this process; restart Home Assistant manually only when safe.",
+        "data": {"settled": "Keep the original output mappings and save recovery for the next restart"}
+      },
+      "commission_legacy_outputs": {
+        "title": "Confirm the new output bindings",
+        "description": "New outputs: {outputs}. Verify these are the intended switches and wiring for the selected zones. The new outputs must report OFF; this does not prove anything about the old wiring. Saving does not operate equipment, and the new bindings will not activate in this Home Assistant process.",
+        "data": {"commissioned": "I verified the listed new output bindings and want to commission them"}
       },
       "remove_zone": {
         "title": "Confirm zone removal",
@@ -91,8 +110,18 @@
       "invalid_existing_config": "The existing configuration could not be read. No zones were changed.",
       "config_changed": "The field changed. Reopen the form.",
       "entry_not_loaded": "The field is not loaded. Recover the entry before reconfiguring it.",
+      "reconfigure_failed_unload": "Field unload failed. Settings cannot be applied; existing equipment mappings are unchanged. Verify the pump and valves are safe on site and restore device feedback, then run this integration's Retry safety shutdown action. Only after it succeeds, restart Home Assistant and reconfigure the field.",
       "reload_failed": "Configuration not applied. Former equipment mappings were kept. If shutdown failed, fix feedback and run Retry safety shutdown before restarting Home Assistant. Otherwise, reload the original field.",
-      "reconfigure_successful": "Configuration applied."
+      "reconfigure_successful": "Configuration applied.",
+      "replacement_saved_restart": "New mappings saved, but not active. Keep old outputs isolated and restart Home Assistant manually. Verify the new mappings and equipment states after restart; irrigation will not resume automatically.",
+      "config_persistence_uncertain": "The saved configuration could not be verified. Keep equipment safe on site. Do not restart Home Assistant or assume a new mapping is active until the saved configuration is independently verified.",
+      "partial_replacement_saved_restart": "Partial replacement saved. Keep retired equipment isolated and do not remove this integration entry. Remaining faults may still be energized; arrange on-site recovery. Restart Home Assistant manually only when safe, then return to Reconfigure to finish recovery. This field cannot irrigate while any old output remains unresolved.",
+      "isolation_not_confirmed": "Physical isolation was not confirmed. No settings were saved.",
+      "recovery_not_confirmed": "Recovery was not confirmed. No settings were saved.",
+      "commissioning_not_confirmed": "The new output bindings were not confirmed. No settings were saved.",
+      "unverified_legacy_binding": "An old output has no verified identity. Reopen Reconfigure and remove its binding, select a different switch, or use the separate commissioning field if offered. Confirm physical isolation of the old wiring on site; the current switch's OFF feedback does not prove it.",
+      "recovery_settled_restart": "Recovery was saved without changing the output mappings. The field remains disabled until you restart Home Assistant manually. Verify equipment states after restart; irrigation will not resume automatically.",
+      "replacement_not_safe": "Nothing saved. To keep the original mappings, leave the configuration unchanged and restore OFF feedback from all original saved output identities. Otherwise, replace or remove at least one failed output and retain unresolved bindings in their original zones and roles. Wait for irrigation, shutdown, and checkpoint writes to finish."
     },
     "error": {
       "selection_changed": "A selected output changed or was removed. Select another output or reopen the form to select the intended switch again.",

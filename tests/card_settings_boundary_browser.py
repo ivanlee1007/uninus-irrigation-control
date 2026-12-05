@@ -23,7 +23,10 @@ FIXTURE = '''() => {
     motor_bound: true, valve_on: true, motor_on: false, switch_entity_id: 'switch.zone', status: 'active',
     enabled: true, phase: 'watering', remaining: 31 };
   const snap = { name: '實際場域', mode: 'linked', phase: 'watering', enabled: true, remaining: 31,
-    current_zone_id: 'z1', switch_entity_id: 'switch.master', shared_interval: 37, shared_duration: 81, zones: [zone] };
+    current_zone_id: 'z1', switch_entity_id: 'switch.master', shared_interval: 37, shared_duration: 81,
+    zones: [{...zone, interval: 37, duration: 81}], config_revision: 'fixture-revision-1',
+    config_zones: [{id: zone.id, name: zone.name, valve: zone.valve, motor: zone.motor,
+      interval: zone.interval, duration: zone.duration}] };
   const entries = [{ entry_id: 'first', name: '第一場域', loaded: false },{ entry_id: 'second', name: '第二場域', loaded: true }];
   const calls = { reads: [], services: [], configs: [] };
   const hass = { user: { id: 'admin', is_admin: true }, states: {
@@ -36,7 +39,16 @@ FIXTURE = '''() => {
     if (window.f.failure) throw { code: window.f.failure };
     if (msg.entry_id !== 'second') throw { code: 'not_found' };
     return structuredClone(snap);
-  }, callService: async (...args) => { calls.services.push(args); } };
+  }, callService: async (...args) => {
+    calls.services.push(args);
+    if (args[1] === 'sync_field') {
+      const data = args[2];
+      if (data.config_revision !== snap.config_revision) throw { message: 'config_changed' };
+      Object.assign(snap, { name: data.name, mode: data.mode, config_zones: structuredClone(data.zones),
+        shared_interval: data.shared_interval, shared_duration: data.shared_duration,
+        config_revision: 'fixture-revision-saved' });
+    }
+  } };
   const Card = customElements.get('uninus-irrigation-card');
   const mount = (config, container = document.querySelector('main'), flags = {}) => {
     const card = new Card();
@@ -140,6 +152,8 @@ class CardSettingsBoundary(unittest.TestCase):
         self.assertEqual(page.evaluate('f.calls.services'), [])
         name = section.locator('input[aria-label="場域名稱"]')
         expect(name).to_have_value('實際場域', timeout=2500)
+        expect(section.get_by_role('spinbutton', name='間隔（秒）', exact=True)).to_have_value('27')
+        expect(section.get_by_role('spinbutton', name='持續（秒）', exact=True)).to_have_value('72')
         # Editing the draft never writes either.
         name.fill('實際場域更名')
         self.assertEqual(page.evaluate('f.calls.services'), [])
@@ -151,6 +165,7 @@ class CardSettingsBoundary(unittest.TestCase):
         domain, service, payload = page.evaluate('f.calls.services[0]')
         self.assertEqual((domain, service), ('uninus_irrigation_control', 'sync_field'))
         self.assertEqual(payload['entry_id'], 'second')
+        self.assertEqual(payload['config_revision'], 'fixture-revision-1')
         self.assertEqual(payload['name'], '實際場域更名')
         self.assertEqual(payload['mode'], 'linked')
         self.assertEqual(payload['zones'], [{'id': 'z1', 'name': '實際一區', 'valve': 'switch.valve', 'motor': 'switch.motor', 'interval': 27, 'duration': 72}])
@@ -159,7 +174,38 @@ class CardSettingsBoundary(unittest.TestCase):
         # One save, one call; a second click without further edits does not resend.
         self.assertEqual(len(page.evaluate('f.calls.services')), 1)
         save2 = section.locator('button.primary')
-        self.assertTrue(save2.is_disabled())
+        expect(save2).to_be_disabled()
+        expect(name).to_have_value('實際場域更名')
+
+    def test_stale_draft_keeps_revision_until_explicit_reload(self):
+        page = self.page
+        page.evaluate('() => { f.editor = f.open(f.legacy); }')
+        section = page.locator('.zones-section')
+        name = section.get_by_role('textbox', name='場域名稱')
+        expect(name).to_have_value('實際場域')
+        name.fill('我的草案')
+        page.evaluate('''() => {
+          f.snap.name = '別人已儲存';
+          f.snap.config_revision = 'fixture-revision-new';
+          f.snap.config_zones[0].duration = 154;
+          f.editor.hass = {...f.hass};
+        }''')
+        save = section.locator('button.primary')
+        save.click()
+        self.assertEqual(page.evaluate('f.calls.services[0][2].config_revision ?? null'), 'fixture-revision-1')
+        expect(section.locator('.error')).to_contain_text('場域設定已變更')
+        expect(name).to_have_value('我的草案')
+        expect(save).to_be_disabled()
+        self.assertEqual(page.evaluate('f.snap.name'), '別人已儲存')
+        section.get_by_role('button', name='重設為已儲存').click()
+        expect(name).to_have_value('別人已儲存')
+        expect(section.get_by_role('spinbutton', name='持續（秒）', exact=True)).to_have_value('154')
+        expect(save).to_be_disabled()
+        self.assertEqual(page.evaluate('f.calls.services.length'), 1)
+        name.fill('已核對的修改')
+        save.click()
+        page.wait_for_function("() => f.calls.services.length === 2")
+        self.assertEqual(page.evaluate('f.calls.services[1][2].config_revision'), 'fixture-revision-new')
 
     def test_add_and_validate_zone_stays_in_draft_until_save(self):
         page = self.page
@@ -178,6 +224,68 @@ class CardSettingsBoundary(unittest.TestCase):
         expect(section.locator('.error')).to_contain_text('電磁閥未設定實體', timeout=2500)
         # Still keeps the draft: the saved zones are unchanged.
         self.assertEqual(len(page.evaluate('f.calls.services')), 0)
+
+    def test_legacy_snapshot_can_render_dashboard_but_not_offer_unsafe_settings_save(self):
+        page = self.page
+        page.evaluate('''() => {
+          delete f.snap.config_revision;
+          delete f.snap.config_zones;
+          f.editor = f.open(f.legacy);
+          f.card = f.mount(f.legacy, undefined, {preview:true});
+        }''')
+        expect(page.locator('.hero-title')).to_have_text('實際場域')
+        editor = page.locator('uninus-irrigation-card-editor')
+        expect(editor).to_contain_text('無法讀取場域設定快照')
+        expect(editor.locator('.zones-section')).to_have_count(0)
+        self.assertEqual(page.evaluate('f.calls.services'), [])
+
+    def test_unconfirmed_save_readback_does_not_erase_or_resend_draft(self):
+        page = self.page
+        page.evaluate('''() => {
+          f.hass.callService = async (...args) => { f.calls.services.push(args); };
+          f.editor = f.open(f.legacy);
+        }''')
+        section = page.locator('.zones-section')
+        name = section.get_by_role('textbox', name='場域名稱')
+        expect(name).to_have_value('實際場域')
+        name.fill('我的草案')
+        save = section.locator('button.primary')
+        save.click()
+        expect(section.locator('.error')).to_contain_text('無法確認儲存結果')
+        expect(name).to_have_value('我的草案')
+        expect(save).to_be_disabled()
+        self.assertEqual(page.evaluate('f.calls.services.length'), 1)
+
+    def test_retired_save_does_not_read_back_using_replacement_transport(self):
+        page = self.page
+        page.evaluate('''() => {
+          f.hass.callService = (...args) => {
+            f.calls.services.push(args);
+            return new Promise(resolve => { f.settle = resolve; });
+          };
+          f.editor = f.open(f.legacy);
+        }''')
+        section = page.locator('.zones-section')
+        name = section.get_by_role('textbox', name='場域名稱')
+        expect(name).to_have_value('實際場域')
+        name.fill('原連線草案')
+        save = section.locator('button.primary')
+        save.click()
+        page.wait_for_function('() => Boolean(f.settle)')
+        page.evaluate('''() => {
+          f.snap.name = '新連線場域';
+          f.snap.config_revision = 'replacement';
+          f.editor.hass = {...f.hass, callWS: msg => f.hass.callWS(msg)};
+        }''')
+        expect(name).to_have_value('新連線場域')
+        expect(name).to_be_disabled()
+        self.assertEqual(page.evaluate("f.calls.reads.filter(m => m.type.endsWith('/get')).length"), 2)
+        page.evaluate('() => { f.settle(); }')
+        expect(name).to_be_enabled()
+        expect(name).to_have_value('新連線場域')
+        expect(save).to_be_disabled()
+        self.assertEqual(page.evaluate("f.calls.reads.filter(m => m.type.endsWith('/get')).length"), 2)
+        self.assertEqual(page.evaluate('f.calls.services.length'), 1)
 
 
     def test_native_selector_round_trip_only_persists_entry_id(self):
@@ -243,7 +351,11 @@ class CardSettingsBoundary(unittest.TestCase):
             ('independent', '獨立模式', '實際一區 開關', 'turn_on', 'switch.zone'),
         ]:
             with self.subTest(mode=mode):
-                page.evaluate('mode => { f.snap.mode = mode; f.card.hass = {...f.hass}; }', mode)
+                page.evaluate('''mode => {
+                  f.snap.mode = mode;
+                  if (mode !== 'linked') Object.assign(f.snap.zones[0], {interval: 27, duration: 72});
+                  f.card.hass = {...f.hass};
+                }''', mode)
                 expect(page.locator('.hero-title')).to_have_text('實際場域', timeout=2500)
                 expect(page.locator('.hero-mode').first).to_have_text(label, timeout=2500)
                 expect(page.locator('[data-timer]').first).to_have_text('00:31', timeout=2500)

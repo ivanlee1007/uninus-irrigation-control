@@ -763,22 +763,24 @@
 
   const sanitize = (value) => String(value ?? "").trim();
 
+  const validTiming = (value) => Number.isSafeInteger(value) && value >= 0;
+  const validConfigSnapshot = (snap) => snap && typeof snap.name === "string" &&
+    ["independent", ...LINKED_MODES].includes(snap.mode) &&
+    (snap.mode !== "linked" || (validTiming(snap.shared_interval) && validTiming(snap.shared_duration))) &&
+    typeof snap.config_revision === "string" && snap.config_revision.length > 0 &&
+    Array.isArray(snap.config_zones) && snap.config_zones.every((zone) => zone &&
+      typeof zone.id === "string" && typeof zone.name === "string" && typeof zone.valve === "string" &&
+      (zone.motor === null || typeof zone.motor === "string") &&
+      validTiming(zone.interval) && validTiming(zone.duration));
+
   const draftFromSnapshot = (snap) => ({
-    name: sanitize(snap?.name),
-    mode: ["independent", "linked", "linked_independent"].includes(snap?.mode) ? snap.mode : "independent",
-    shared_interval: Math.max(0, Math.round(Number(snap?.shared_interval) || 0)),
-    shared_duration: Math.max(0, Math.round(Number(snap?.shared_duration) || 0)),
-    zones: (Array.isArray(snap?.zones) ? snap.zones : []).map((zone) => {
-      const z = zone && typeof zone === "object" ? zone : {};
-      return {
-        id: sanitize(z.id),
-        name: sanitize(z.name),
-        valve: sanitize(z.valve),
-        motor: z.motor ? sanitize(z.motor) : null,
-        interval: Math.max(0, Math.round(Number(z.interval) || 0)),
-        duration: Math.max(0, Math.round(Number(z.duration) || 0)),
-      };
-    }),
+    name: snap.name,
+    mode: snap.mode,
+    shared_interval: snap.mode === "linked" ? snap.shared_interval : 0,
+    shared_duration: snap.mode === "linked" ? snap.shared_duration : 0,
+    zones: snap.config_zones.map(({ id, name, valve, motor, interval, duration }) => ({
+      id, name, valve, motor, interval, duration,
+    })),
   });
 
   const wiringUnchanged = (snapshot, draft) => {
@@ -786,7 +788,7 @@
       .map((zone) => [sanitize(zone?.id), sanitize(zone?.valve), zone?.motor ? sanitize(zone.motor) : null])
       .sort()
       .join("|");
-    return norm(snapshot?.zones) === norm(draft?.zones);
+    return norm(snapshot?.config_zones) === norm(draft?.zones);
   };
 
   const newZoneId = () => {
@@ -839,10 +841,6 @@
       if (this._picker?.localName === "ha-selector") this._picker.hass = hass;
     }
 
-    _dropManagePickers() {
-      this._manageRefs = [];
-    }
-
     setConfig(config) {
       const id = entryId(config);
       if (id === this.config?.entry_id) return;
@@ -862,7 +860,10 @@
       this._draftForEntry = null;
       this._dirty = false;
       this._saveError = "";
-      this._saving = false;
+      // The retired draft cannot accept a reply. Its in-flight write still
+      // holds the save gate until the transport promise settles.
+      this._needsReload = false;
+      this._draftRevision = null;
       this._listError = this._hass?.connection?.connected === false ? "與 Home Assistant 的連線已中斷。" : "";
       this._snapError = "";
     }
@@ -885,17 +886,12 @@
           try {
             const snap = await hass.callWS({ type: `${DOMAIN}/get`, entry_id: current });
             if (this._listFlight !== flight) return;
-            const valid = snap && !Array.isArray(snap) && typeof snap === "object" &&
-              typeof snap.name === "string" && Array.isArray(snap.zones);
-            if (!valid) throw new Error("Invalid field snapshot");
+            if (!validConfigSnapshot(snap)) throw new Error("Invalid field settings snapshot");
             this._snapshot = snap;
             this._snapshotForEntry = current;
             this._snapError = "";
             if (this._draftForEntry !== current) {
-              this._draft = draftFromSnapshot(snap);
-              this._draftForEntry = current;
-              this._dirty = false;
-              this._saveError = "";
+              this._resetDraft();
             }
           } catch (err) {
             if (this._listFlight !== flight) return;
@@ -903,6 +899,7 @@
             this._snapshotForEntry = null;
             this._draft = null;
             this._draftForEntry = null;
+            this._draftRevision = null;
             this._snapError = readFailure(err, "無法讀取場域設定快照。");
           }
         }
@@ -989,6 +986,7 @@
       const draft = this._draft;
       const payload = {
         entry_id: this.config.entry_id,
+        config_revision: this._draftRevision,
         name: draft.name.trim(),
         mode: draft.mode,
         zones: draft.zones.map((zone) => ({
@@ -1010,39 +1008,70 @@
     _resetDraft() {
       this._draft = draftFromSnapshot(this._snapshot);
       this._draftForEntry = this._snapshotForEntry;
+      this._draftRevision = this._snapshot.config_revision;
       this._dirty = false;
       this._saveError = "";
+      this._needsReload = false;
     }
 
-    async _save() {
-      if (this._saving || !this._draft || !this._snapshot) return;
+    async _save(reset = false) {
+      if (!this.isConnected || !this._manageEnabled() || this._saving ||
+          this._draftForEntry !== this.config.entry_id || !this._draftRevision) return;
+      if (reset && !this._needsReload) {
+        this._resetDraft();
+        this._render();
+        return;
+      }
+      if (!reset && (!this._dirty || this._needsReload)) return;
       this._saveError = "";
-      const error = this._validateDraft();
+      const error = reset ? "" : this._validateDraft();
       if (error) {
         this._saveError = error;
         this._render();
         return;
       }
-      if (!this._dirty) {
-        this._saveError = "";
-        return;
-      }
+      const hass = this._hass;
+      const entry = this.config.entry_id;
+      const draft = this._draft;
+      const payload = reset ? null : this._payload();
+      let submitted = false;
       this._saving = true;
       this._render();
       try {
-        await this._hass.callService("uninus_irrigation_control", "sync_field", this._payload());
-        const snap = await this._hass.callWS({ type: `${DOMAIN}/get`, entry_id: this.config.entry_id });
-        const valid = snap && typeof snap === "object" && typeof snap.name === "string" && Array.isArray(snap.zones);
-        if (!valid) throw new Error("Saved but snapshot is unreadable");
+        if (payload) {
+          await hass.callService(DOMAIN, "sync_field", payload);
+          submitted = true;
+          if (this._draft !== draft) return;
+        }
+        const snap = await hass.callWS({ type: `${DOMAIN}/get`, entry_id: entry });
+        if (this._draft !== draft) return;
+        if (!validConfigSnapshot(snap)) throw new Error("Invalid field settings snapshot");
+        if (payload) {
+          const actual = draftFromSnapshot(snap);
+          const { entry_id, config_revision, ...expected } = payload;
+          if (!Object.entries(expected).every(([key, value]) => JSON.stringify(actual[key]) === JSON.stringify(value))) {
+            throw new Error("Field settings did not match the submitted draft");
+          }
+        }
         this._snapshot = snap;
-        this._snapshotForEntry = this.config.entry_id;
-        this._dropManagePickers();
+        this._snapshotForEntry = entry;
         this._resetDraft();
       } catch (err) {
-        this._saveError = `同步失敗：${err?.message || String(err)}`;
+        if (this._draft !== draft) return;
+        if (reset) {
+          this._saveError = readFailure(err, "無法重新讀取場域設定；草案尚未丟棄。");
+        } else if (err?.code === "config_changed" || err?.message === "config_changed") {
+          this._needsReload = true;
+          this._saveError = "場域設定已變更。草案尚未儲存；請先重設為已儲存，再重新編輯。";
+        } else if (submitted) {
+          this._needsReload = true;
+          this._saveError = "無法確認儲存結果。草案已保留；請先重設為已儲存。";
+        } else {
+          this._saveError = `同步失敗：${err?.message || String(err)}`;
+        }
       } finally {
         this._saving = false;
-        this._render();
+        if (this.isConnected) this._render();
       }
     }
 
@@ -1054,7 +1083,7 @@
 
     _markDirty() {
       this._dirty = true;
-      if (this._saveBtn) this._saveBtn.disabled = false;
+      if (this._saveBtn) this._saveBtn.disabled = this._needsReload || this._saving;
     }
 
     _inputField(label, type, value, onChange, options = {}) {
@@ -1194,18 +1223,18 @@
       section.append(add);
       const actions = el("div", "actions");
       const reset = el("button", "", "重設為已儲存");
-      reset.addEventListener("click", () => {
-        this._resetDraft();
-        this._render();
-      });
-      const save = el("button", "primary", this._saving ? "儲存中…" : "儲存");
-      save.disabled = !this._dirty || this._saving;
+      reset.addEventListener("click", () => { if (section.isConnected) this._save(true); });
+      const save = el("button", "primary", this._saving ? "處理中…" : "儲存");
+      save.disabled = !this._dirty || this._needsReload || this._saving;
       this._saveBtn = save;
-      save.addEventListener("click", () => this._save());
+      save.addEventListener("click", () => { if (section.isConnected) this._save(); });
       actions.append(reset, save);
       section.append(actions);
       if (this._saveError) {
         section.append(el("div", "error", this._saveError));
+      }
+      if (this._saving) {
+        for (const control of section.querySelectorAll("button, input, select, ha-entity-picker")) control.disabled = true;
       }
       return section;
     }

@@ -87,6 +87,12 @@ class IrrigationBaseSwitch(SwitchEntity):
         return lambda: self._attachment == attachment and self._is_attached()
 
     def _check_stop_ready(self) -> None:
+        if self._runtime.replacement_staged:
+            raise HomeAssistantError("Replacement saved; restart Home Assistant before using irrigation controls")
+        if self._runtime.replacement_write_fenced:
+            raise HomeAssistantError("Replacement write is not confirmed; irrigation controls are fenced")
+        if self._runtime.recovery_quarantined:
+            raise HomeAssistantError("Replacement incomplete; continue physical isolation in Reconfigure")
         if not self._runtime.checkpoint_loaded:
             # Even an early Stop must not overwrite the unread checkpoint.
             raise HomeAssistantError("Irrigation checkpoint is not loaded")
