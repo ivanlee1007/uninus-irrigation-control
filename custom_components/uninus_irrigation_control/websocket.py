@@ -60,6 +60,19 @@ async def ws_get(hass: HomeAssistant, connection: websocket_api.ActiveConnection
     })
 
 
+@websocket_api.websocket_command({"type": f"{DOMAIN}/schema"})
+@websocket_api.require_admin
+def ws_schema(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Return the shared field architecture consumed by the card editor.
+
+    Single source of truth for which configuration fields exist and their
+    structural metadata; the native config flow renders the same fields.
+    """
+    from .field_schema import schema_payload
+    connection.send_result(msg["id"], schema_payload())
+
+
 def async_register_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_list)
     websocket_api.async_register_command(hass, ws_get)
+    websocket_api.async_register_command(hass, ws_schema)

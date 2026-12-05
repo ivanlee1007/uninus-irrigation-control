@@ -4,7 +4,7 @@ DOMAIN = "uninus_irrigation_control"
 
 # Static prefix the card is served from, and the URL registered as a Lovelace
 # module resource. Kept in sync with the version in manifest.json.
-CARD_VERSION = "0.6.4"
+CARD_VERSION = "0.6.5"
 CARD_PREFIX = "/uninus-irrigation-control"
 CARD_PATH = f"{CARD_PREFIX}/card.js"
 CARD_URL = f"{CARD_PATH}?v={CARD_VERSION}"

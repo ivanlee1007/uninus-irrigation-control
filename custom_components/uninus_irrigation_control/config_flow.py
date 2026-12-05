@@ -17,6 +17,7 @@ from . import (
     async_apply_config, async_stage_isolated_replacement,
 )
 from .const import DOMAIN
+from .field_schema import field_form_schema
 from .zone import MAX_SECONDS, VALID_MODES, ZoneDefinitionError, output_ids, parse_field_config
 
 
@@ -108,14 +109,8 @@ class UninusIrrigationControlConfigFlow(ConfigFlow, domain=DOMAIN):
             else:
                 self._draft = clean
                 return await self.async_step_zones()
-        schema = vol.Schema({
-            vol.Required("name"): str,
-            vol.Required("mode"): _choice(list(VALID_MODES), translation_key="mode"),
-            vol.Required("shared_interval"): _number(maximum=MAX_SECONDS),
-            vol.Required("shared_duration"): _number(maximum=MAX_SECONDS),
-        })
         return self.async_show_form(step_id="reconfigure", errors=errors, data_schema=(
-            self.add_suggested_values_to_schema(schema, user_input or self._draft)
+            self.add_suggested_values_to_schema(field_form_schema(), user_input or self._draft)
         ))
 
     @staticmethod

@@ -806,6 +806,28 @@
     return `zone-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   };
 
+  // Compatibility fallback mirroring the backend field_schema.schema_payload().
+  // Used only when the /schema WebSocket read is unavailable (older backend);
+  // the live backend definition is the source of truth.
+  const FALLBACK_SCHEMA = {
+    fields: [
+      { key: "name", type: "text", required: true, label: "場域名稱" },
+      { key: "mode", type: "select", required: true, label: "模式",
+        options: ["independent", "linked", "linked_independent"],
+        option_labels: { independent: "獨立模式", linked: "連動模式", linked_independent: "連動-獨立計時" } },
+      { key: "shared_interval", type: "number", required: true, label: "共用間隔（秒）", min: 0 },
+      { key: "shared_duration", type: "number", required: true, label: "共用持續（秒）", min: 0 },
+    ],
+    zone_fields: [
+      { key: "name", type: "text", required: true, label: "區域名稱" },
+      { key: "valve", type: "entity", required: true, label: "電磁閥開關", domain: "switch" },
+      { key: "motor", type: "entity", required: false, label: "馬達開關（選填）", domain: "switch" },
+      { key: "interval", type: "number", required: true, label: "間隔（秒）", min: 0 },
+      { key: "duration", type: "number", required: true, label: "持續（秒）", min: 0 },
+    ],
+    mode_option_labels: { independent: "獨立模式", linked: "連動模式", linked_independent: "連動-獨立計時" },
+  };
+
   class IrrigationCardEditor extends HTMLElement {
     constructor() {
       super();
@@ -821,6 +843,7 @@
       this._dirty = false;
       this._saveError = "";
       this._saving = false;
+      this._schema = null;
     }
 
     connectedCallback() {
@@ -892,6 +915,14 @@
         const current = this.config?.entry_id;
         if (current && hass.user?.is_admin) {
           try {
+            const schema = await hass.callWS({ type: `${DOMAIN}/schema` });
+            if (this._listFlight !== flight) return;
+            this._schema = schema && Array.isArray(schema.fields) && Array.isArray(schema.zone_fields)
+              ? schema : FALLBACK_SCHEMA;
+          } catch {
+            this._schema = FALLBACK_SCHEMA;
+          }
+          try {
             const snap = await hass.callWS({ type: `${DOMAIN}/get`, entry_id: current });
             if (this._listFlight !== flight) return;
             if (!validConfigSnapshot(snap)) throw new Error("Invalid field settings snapshot");
@@ -945,6 +976,15 @@
       const current = this.config?.entry_id;
       return !!(this._hass?.user?.is_admin && current && this._snapshot &&
         this._snapshotForEntry === current && !this._snapError && this.entriesLoaded);
+    }
+
+    // Resolve a field spec from the backend-provided architecture, falling back
+    // to the built-in mirror so rendering never depends on a missing key.
+    _schemaField(key, scope) {
+      const schema = this._schema || FALLBACK_SCHEMA;
+      const found = (Array.isArray(schema[scope]) ? schema[scope] : [])
+        .find((field) => field && field.key === key);
+      return found || { key, type: "text", required: false, label: key, min: 0 };
     }
 
     _validateDraft() {
@@ -1179,12 +1219,21 @@
       });
       head.append(remove);
       row.append(head);
+      const nameSpec = this._schemaField("name", "zone_fields");
+      const valveSpec = this._schemaField("valve", "zone_fields");
+      const motorSpec = this._schemaField("motor", "zone_fields");
+      const intervalSpec = this._schemaField("interval", "zone_fields");
+      const durationSpec = this._schemaField("duration", "zone_fields");
       const grid = el("div", "zone-grid");
-      grid.append(this._inputField("區域名稱", "text", zone.name, (v) => { zone.name = v; }));
-      grid.append(this._entityField("電磁閥", zone.valve, true, (v) => { zone.valve = sanitize(v); }));
-      grid.append(this._entityField("馬達（選填）", zone.motor, false, (v) => { zone.motor = sanitize(v) || null; }));
-      grid.append(this._numberField("間隔（秒）", zone.interval, (v) => { zone.interval = v; }, 0));
-      grid.append(this._numberField("持續（秒）", zone.duration, (v) => { zone.duration = v; }, 0));
+      grid.append(this._inputField(nameSpec.label, "text", zone.name, (v) => { zone.name = v; }));
+      grid.append(this._entityField(valveSpec.label, zone.valve, valveSpec.required,
+        (v) => { zone.valve = sanitize(v); }));
+      grid.append(this._entityField(motorSpec.label, zone.motor, motorSpec.required,
+        (v) => { zone.motor = sanitize(v) || null; }));
+      grid.append(this._numberField(intervalSpec.label, zone.interval,
+        (v) => { zone.interval = v; }, intervalSpec.min ?? 0));
+      grid.append(this._numberField(durationSpec.label, zone.duration,
+        (v) => { zone.duration = v; }, durationSpec.min ?? 0));
       row.append(grid);
       return row;
     }
@@ -1194,23 +1243,28 @@
       section.className = "zones-section";
       const head = el("div", "zones-head", "場域設定");
       section.append(head);
-      const nameField = this._inputField("場域名稱", "text", draft.name, (v) => { draft.name = v; });
-      section.append(nameField);
-      const modeSelect = this._selectField("模式", [
-        ["independent", "獨立模式"],
-        ["linked", "連動模式"],
-        ["linked_independent", "連動-獨立計時"],
-      ], draft.mode, (next) => {
-        draft.mode = next;
-        this._markDirty();
-        this._saveError = "";
-        this._render();
-      });
+      const nameSpec = this._schemaField("name", "fields");
+      section.append(this._inputField(nameSpec.label, "text", draft.name, (v) => { draft.name = v; }));
+      const modeSpec = this._schemaField("mode", "fields");
+      const modeLabels = modeSpec.option_labels
+        || (this._schema && this._schema.mode_option_labels) || {};
+      const modeSelect = this._selectField(modeSpec.label,
+        (modeSpec.options || []).map((value) => [value, modeLabels[value] || value]),
+        draft.mode, (next) => {
+          draft.mode = next;
+          this._markDirty();
+          this._saveError = "";
+          this._render();
+        });
       section.append(modeSelect);
       if (draft.mode === "linked") {
+        const intervalSpec = this._schemaField("shared_interval", "fields");
+        const durationSpec = this._schemaField("shared_duration", "fields");
         const sharedWrap = el("div", "zone-grid");
-        sharedWrap.append(this._numberField("共用間隔（秒）", draft.shared_interval, (v) => { draft.shared_interval = v; }, 0));
-        sharedWrap.append(this._numberField("共用持續（秒）", draft.shared_duration, (v) => { draft.shared_duration = v; }));
+        sharedWrap.append(this._numberField(intervalSpec.label, draft.shared_interval,
+          (v) => { draft.shared_interval = v; }, intervalSpec.min ?? 0));
+        sharedWrap.append(this._numberField(durationSpec.label, draft.shared_duration,
+          (v) => { draft.shared_duration = v; }, durationSpec.min ?? 0));
         section.append(sharedWrap);
       }
       const zonesTitle = el("div", "helper", "區域（新增/編輯可為獨立模式儲存；連動模式共用計時由上方設定）");

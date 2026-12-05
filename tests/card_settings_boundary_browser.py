@@ -29,6 +29,23 @@ FIXTURE = '''() => {
     config_zones: [{id: zone.id, name: zone.name, valve: zone.valve, motor: zone.motor,
       interval: zone.interval, duration: zone.duration}] };
   const entries = [{ entry_id: 'first', name: '第一場域', loaded: false },{ entry_id: 'second', name: '第二場域', loaded: true }];
+  const schema = {
+    fields: [
+      { key: 'name', type: 'text', required: true, label: '場域名稱' },
+      { key: 'mode', type: 'select', required: true, label: '模式', options: ['independent', 'linked', 'linked_independent'],
+        option_labels: { independent: '獨立模式', linked: '連動模式', linked_independent: '連動-獨立計時' } },
+      { key: 'shared_interval', type: 'number', required: true, label: '共用間隔（秒）', min: 0 },
+      { key: 'shared_duration', type: 'number', required: true, label: '共用持續（秒）', min: 0 },
+    ],
+    zone_fields: [
+      { key: 'name', type: 'text', required: true, label: '區域名稱' },
+      { key: 'valve', type: 'entity', required: true, label: '電磁閥開關', domain: 'switch' },
+      { key: 'motor', type: 'entity', required: false, label: '馬達開關（選填）', domain: 'switch' },
+      { key: 'interval', type: 'number', required: true, label: '間隔（秒）', min: 0 },
+      { key: 'duration', type: 'number', required: true, label: '持續（秒）', min: 0 },
+    ],
+    mode_option_labels: { independent: '獨立模式', linked: '連動模式', linked_independent: '連動-獨立計時' },
+  };
   const calls = { reads: [], services: [], configs: [] };
   const hass = { user: { id: 'admin', is_admin: true }, states: {
     'switch.zone': { state: 'off' }, 'switch.master': { state: 'on' },
@@ -36,6 +53,7 @@ FIXTURE = '''() => {
   }, callWS: async msg => {
     calls.reads.push(msg);
     if (msg.type === 'uninus_irrigation_control/list' && Object.keys(msg).length === 1) return structuredClone(entries);
+    if (msg.type === 'uninus_irrigation_control/schema' && Object.keys(msg).length === 1) return structuredClone(schema);
     if (msg.type !== 'uninus_irrigation_control/get' || Object.keys(msg).length !== 2) throw Error('unexpected wire');
     if (window.f.failure) throw { code: window.f.failure };
     if (msg.entry_id !== 'second') throw { code: 'not_found' };
@@ -255,7 +273,7 @@ class CardSettingsBoundary(unittest.TestCase):
         section = page.locator('.zones-section')
         expect(section.locator('.zone-row')).to_have_count(1)
         section.get_by_role('button', name='＋ 新增區域').click()
-        section.locator('.zone-row').nth(1).get_by_role('textbox', name='電磁閥').fill('switch.motor')
+        section.locator('.zone-row').nth(1).get_by_role('textbox', name='電磁閥開關').fill('switch.motor')
         section.locator('button.primary').click()
         self.assertEqual(page.evaluate('f.calls.services'), [])
         expect(section.locator('.error')).to_contain_text('同時綁定為電磁閥與馬達')

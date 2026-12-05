@@ -549,6 +549,25 @@ class NativePhase2(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(replies[1]["result"][0]["entry_id"], entry.entry_id)
                 self.assertEqual(replies[2]["result"]["zones"][0]["valve"], ZONES[0]["valve"])
 
+    async def test_schema_ws_returns_shared_field_architecture(self):
+        from custom_components.uninus_irrigation_control.field_schema import schema_payload
+        await self.hass.auth.async_create_user("Owner", group_ids=[GROUP_ID_ADMIN])
+        regular = await self.hass.auth.async_create_user("Regular", group_ids=[GROUP_ID_USER])
+        self.assertFalse(regular.is_admin)
+        admin = await self.hass.auth.async_create_user("Admin", group_ids=[GROUP_ID_ADMIN])
+        expected = schema_payload()
+        for user, allowed in ((regular, False), (admin, True)):
+            output = []
+            connection = ActiveConnection(logging.getLogger(__name__), self.hass, output.append, user, None, None)
+            connection.async_handle({"id": 1, "type": f"{DOMAIN}/schema"})
+            await self.hass.async_block_till_done()
+            reply, = [raw if isinstance(raw, dict) else json.loads(raw) for raw in output]
+            if not allowed:
+                self.assertFalse(reply["success"], reply)
+            else:
+                self.assertTrue(reply["success"], reply)
+                self.assertEqual(reply["result"], expected)
+
     async def test_reload_failure_keeps_old_config_and_runtime_for_retry(self):
         entry = await self.seed()
         original = entry.runtime_data
