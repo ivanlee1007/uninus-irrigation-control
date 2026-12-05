@@ -524,6 +524,35 @@ class NativeFaultReplacement(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(checkpoint.read_bytes(), before)
         self.assertEqual(commands, [])
 
+    async def test_staged_partial_replacement_can_be_edited_further_without_restart(self):
+        # The restart-only fence must block activation, not further editing.
+        # After a partial save the operator has to be able to reopen Reconfigure
+        # and fix the remaining outputs in the same Core process.
+        motor, survivor, replacement = "switch.fixture_p", "switch.fixture_w", "switch.fixture_new"
+        commands = self.record_fixture_outputs()
+        entry, checkpoint = await self.seed_failed_checkpoint({}, ("old-a", "old-b"), missing=(motor, survivor))
+        before = checkpoint.read_bytes()
+        flow, fid = await self.open_zones(entry)
+        await self.edit_motor(flow, fid, replacement)
+        form = await flow.async_configure(fid, {"action": "save"})
+        self.assertEqual(form.get("step_id"), "replace_isolated_outputs", form)
+        result = await flow.async_configure(fid, {"isolated": True})
+        self.assertEqual(result.get("step_id"), "commission_legacy_outputs", result)
+        result = await flow.async_configure(fid, {"commissioned": True})
+        self.assertEqual(result.get("reason"), "partial_replacement_saved_restart", result)
+        self.assertTrue(entry.runtime_data.replacement_staged)
+        # Reopening must not replay the receipt; it opens the editable form.
+        reopened = await self.hass.config_entries.flow.async_init(
+            native.DOMAIN, context={"source": "reconfigure", "entry_id": entry.entry_id})
+        self.assertNotEqual(reopened.get("reason"), "partial_replacement_saved_restart", reopened)
+        self.assertEqual(reopened.get("step_id"), "reconfigure", reopened)
+        # The saved partial mapping is the draft baseline; a further edit is accepted.
+        form = await self.hass.config_entries.flow.async_configure(reopened["flow_id"], {
+            "name": "Legacy", "mode": "independent", "shared_interval": 222, "shared_duration": 22})
+        self.assertEqual(form.get("step_id"), "zones", form)
+        self.assertEqual(entry.data["zones"][1]["motor"], replacement)
+        self.assertEqual(commands, [])
+
 
     async def test_setup_error_retaining_committed_closure_can_reconfigure(self):
         motor, replacement = "switch.fixture_p", "switch.fixture_new"

@@ -72,8 +72,6 @@ class UninusIrrigationControlConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is None:
             entry = self._get_reconfigure_entry()
             runtime = getattr(entry, "runtime_data", None)
-            if runtime is not None and runtime.replacement_staged:
-                return self.async_abort(reason=self._replacement_receipt(entry.data, settle=runtime.recovery_settled))
             if runtime is not None and runtime.replacement_write_fenced:
                 return self.async_abort(reason="config_persistence_uncertain")
             self._baseline = dict(entry.data)

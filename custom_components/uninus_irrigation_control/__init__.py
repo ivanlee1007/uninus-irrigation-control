@@ -521,7 +521,7 @@ def _replacement_owner(hass, entry, baseline, *, writing=False):
             or runtime.committed_mapping != _entry_config_image(baseline, entry.title)[0]
             or not (entry.state in (ConfigEntryState.FAILED_UNLOAD, ConfigEntryState.SETUP_ERROR)
                     or (entry.state is ConfigEntryState.LOADED and runtime.recovery_quarantined))
-            or runtime.ready or runtime.replacement_staged or runtime.replacement_write_fenced != writing
+            or runtime.ready or runtime.replacement_write_fenced != writing
             or runtime.shutdown_confirmed
             or entry.entry_id in hass.data[DOMAIN][_CANDIDATES]):
         return None
@@ -674,6 +674,11 @@ async def async_stage_isolated_replacement(hass, entry, baseline, config, select
             runtime.replacement_staged = True
             runtime.recovery_settled = bool(settled and not isolated)
             runtime.replacement_write_fenced = False
+            # The staged image is now the committed mapping. Keep the owner
+            # check consistent so the operator can continue editing the
+            # remaining outputs in this same Core process; activation of the
+            # new mapping still requires a restart.
+            runtime.committed_mapping = _entry_config_image(dict(entry.data), entry.title)[0]
 
         try:
             await _async_commit_entry_config(hass, entry, baseline, data, config.name, verify, publish, begin=begin)
