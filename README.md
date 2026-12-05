@@ -66,6 +66,30 @@ Home Assistant 啟動或載入場域時，不會自動續跑、不會送出 **ON
 
 選 **套用設定** 後，復原流程會區分仍待處理的輸出、已恢復且與原身分相符並回報 `off` 的輸出，以及需實體隔離才能退役的輸出。純儲存或部分解綁不用宣稱設備已實體隔離；真正退役時才須另行確認。仍有未確認的執行中輸出時，`off` 回報不能取代安全停止程序。儲存不控制硬體、不清除舊執行檢查點，也不會自動重啟。確認現場安全後手動重新啟動 Core；只要仍有待復原輸出，場域就不能啟動灌溉。
 
+## 故障通知
+
+當故障發生（閥／馬達開啟未確認，含運轉中失聯；狀態儲存未確認；重啟後需要復原確認）時，整合以兩條通道通知。通知為 best-effort，**不影響安全關閉序列與故障鎖存**：
+
+1. **事件（永遠啟用、零設定）**：發送 `uninus_irrigation_control_fault` 事件，資料含 `field_id`、`field_name`、`entry_id`、`entry_title`、`zone_id`、`zone_name`、`fault_type`（`valve_unconfirmed`／`motor_unconfirmed`／`store_fault`／`boot_recovery`）、`entities`、`reason`、`timestamp`、`mode`、`message`（預格式化摘要）。Automation 可用 event trigger 接聽：
+
+   ```yaml
+   automation:
+     alias: 灌溉故障通知
+     trigger:
+       - platform: event
+         event_type: uninus_irrigation_control_fault
+     action:
+       - service: notify.notify
+         data:
+           message: "灌溉故障：{{ trigger.event.data.field_name }} {{ trigger.event.data.zone_name }} — {{ trigger.event.data.reason }}"
+   ```
+
+2. **服務呼叫（選用）**：從條目選單開啟 **選項** → **故障通知設定**：啟用並輸入通知服務 ID（格式 `domain.service`，例如 `notify.notify`）與訊息模板（Jinja2；變數同事件資料；渲染失敗自動改用 `message`）。不可使用本整合自身的服務，避免故障通知回控灌溉而繞過安全鎖存；執行期亦攔截此類服務作為後盾。服務呼叫依賴目標服務已載入；啟動初期未就緒時呼叫可能失敗（僅記錄日誌），事件不受影響。
+
+同一故障（相同控制鍵＋類型）只通知一次；成功停止後重置，新的故障可再通知。驗證設定請在 **設定 → 工具 → 動作**執行 `uninus_irrigation_control.test_fault_notification`（指定 `entry_id`），以範例故障載荷走同一條管線發送一次測試通知；須條目已載入且已啟用故障通知。
+
+注意：HA 狀態回報不是實體設備狀態的證明；故障通知也不能取代現場安全程序或硬體聯鎖。
+
 ## 支援範圍
 
 目前最低要求為 **Home Assistant Core 2026.10.4**，也是本機原生 Core 行為測試所用版本。本機測試使用隔離的模擬設備或資料，未驗證實體接線、繼電器回饋、水流或現場安全裝置；上線前須在現場驗證。
@@ -80,7 +104,7 @@ Home Assistant 啟動或載入場域時，不會自動續跑、不會送出 **ON
 
 ## 開發驗證
 
-Phase 3 本機離線驗證：執行時安全測試 36 項、原生 Core 47 項、卡片瀏覽器 9 項，皆通過。這不是現場驗收，也不代表 GitHub Actions 已執行或通過。行為測試工作流程設定於 `push`、`pull_request` 執行以下三套測試（Python 3.14.5）；原生與瀏覽器測試各自使用獨立環境，安全測試不需額外套件。
+本機離線驗證：執行時安全測試 38 項、故障通知測試 20 項、原生 Core 93 項，皆通過；卡片瀏覽器 29 項於 CI 執行（本次變更未修改卡片）。這不是現場驗收，也不代表 GitHub Actions 已執行或通過。行為測試工作流程設定於 `push`、`pull_request` 執行以下測試（Python 3.14.5）；原生與瀏覽器測試各自使用獨立環境，安全與故障通知測試不需額外套件。
 
 ```sh
 # 原生 Core：設定流程、生命週期、權限與關閉重試
@@ -94,6 +118,9 @@ python -B tests/card_settings_boundary_browser.py -q
 
 # 標準函式庫：灑水執行時的安全與故障回歸
 python -B tests/test_runtime_safety.py -q
+
+# 標準函式庫：故障通知管線（事件、去重、模板降級、服務隔離）
+python -B tests/test_fault_notify.py -q
 ```
 
 ## 授權

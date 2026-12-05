@@ -1641,6 +1641,64 @@ class NativePhase2(unittest.IsolatedAsyncioTestCase):
     async def test_native_draft_rejects_replacement_during_setup_lock_wait(self):
         await self._exercise_native_draft_selection(drift="setup_lock")
 
+    async def test_options_flow_saves_fault_notification_settings(self):
+        entry = await self.seed()
+        self.assertTrue(entry.supports_options)
+        flow = self.hass.config_entries.options
+        form = await flow.async_init(entry.entry_id, context={"source": "user"})
+        self.assertEqual(form["type"], "form")
+        self.assertEqual(form["step_id"], "init")
+        result = await flow.async_configure(form["flow_id"], {
+            "fault_notify_enabled": True,
+            "fault_notify_service": "notify.notify",
+            "fault_notify_template": "灌溉故障：{{ reason }}",
+        })
+        self.assertEqual(result["type"], "create_entry")
+        self.assertEqual(entry.options["fault_notify_enabled"], True)
+        self.assertEqual(entry.options["fault_notify_service"], "notify.notify")
+        self.assertEqual(entry.options["fault_notify_template"], "灌溉故障：{{ reason }}")
+
+    async def test_options_flow_rejects_own_domain_service(self):
+        entry = await self.seed()
+        flow = self.hass.config_entries.options
+        form = await flow.async_init(entry.entry_id, context={"source": "user"})
+        result = await flow.async_configure(form["flow_id"], {
+            "fault_notify_enabled": True,
+            "fault_notify_service": "uninus_irrigation_control.sync_field",
+            "fault_notify_template": "T",
+        })
+        self.assertEqual(result["type"], "form")
+        self.assertEqual(result["errors"]["base"], "own_domain_service")
+        # The rejected save must leave the seeded options untouched.
+        self.assertEqual(dict(entry.options), {"keep": "options"})
+
+    async def test_test_fault_notification_service_pipeline(self):
+        entry = await self.seed()
+        self.hass.config_entries.async_update_entry(entry, options={
+            "fault_notify_enabled": True,
+            "fault_notify_service": "test_target.echo",
+            "fault_notify_template": "{{ reason }}",
+        })
+        calls: list = []
+        events: list = []
+
+        async def echo(call):
+            calls.append(dict(call.data))
+
+        self.hass.services.async_register("test_target", "echo", echo)
+        self.hass.bus.async_listen(
+            "uninus_irrigation_control_fault", lambda event: events.append(dict(event.data)))
+        await self.hass.services.async_call(
+            DOMAIN, "test_fault_notification", {"entry_id": entry.entry_id}, blocking=True)
+        for _ in range(200):
+            if calls and events:
+                break
+            await asyncio.sleep(0.01)
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0]["fault_type"], "test")
+        self.assertEqual(events[0]["entry_id"], entry.entry_id)
+        self.assertEqual(calls, [{"message": "測試通知（設定驗證）"}])
+
 
 if __name__ == "__main__":
     print(f"HA Core {CORE_VERSION}; {sys.version}", flush=True)

@@ -35,6 +35,15 @@
           "name": "Entry ID"
         }
       }
+    },
+    "test_fault_notification": {
+      "name": "Send fault notification test",
+      "description": "Send one sample fault notification through the same pipeline (fault event plus the configured service) to verify the setup. The entry must be loaded and fault notification enabled in the entry options.",
+      "fields": {
+        "entry_id": {
+          "name": "Entry ID"
+        }
+      }
     }
   },
   "config": {
@@ -133,7 +142,29 @@
     "error": {
       "selection_changed": "A selected output changed or was removed. Select another output or reopen the form to select the intended switch again.",
       "invalid_field": "Check the field name and mode, and enter whole seconds.",
-      "invalid_zone": "Check the name, switch entities, whole seconds, and position."
+      "invalid_zone": "Check the name, switch entities, whole seconds, and position.",
+      "own_domain_service": "The notification service cannot be one of this integration's own services (a notification must not command irrigation around the fail-safe latch). Pick another service, or use the event channel from an automation."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Fault notification settings",
+        "description": "When an irrigation fault occurs (output ON unconfirmed, including loss of feedback while running; state storage unconfirmed; recovery confirmation needed after restart): the structured event uninus_irrigation_control_fault always fires so automations can react with an event trigger; when enabled below, the selected service is additionally called with the rendered message. Notification is best-effort and never affects the safe closure sequence; the same fault notifies once and resets after a confirmed Stop.",
+        "data": {
+          "fault_notify_enabled": "Enable fault notification service call",
+          "fault_notify_service": "Notification service",
+          "fault_notify_template": "Message template"
+        },
+        "data_description": {
+          "fault_notify_enabled": "When disabled, fault events still fire but no service is called.",
+          "fault_notify_service": "Enter the service ID to call as domain.service, e.g. notify.notify or automation.trigger. This integration's own services cannot be used, so a notification can never command irrigation around the fail-safe latch.",
+          "fault_notify_template": "Jinja2 template. Variables: field_name, field_id, entry_id, entry_title, zone_id, zone_name, fault_type, entities (list), reason, timestamp, mode, message (pre-formatted summary). Falls back to message when rendering fails."
+        }
+      }
+    },
+    "error": {
+      "own_domain_service": "The notification service cannot be one of this integration's own services (a notification must not command irrigation around the fail-safe latch). Pick another service, or use the event channel from an automation."
     }
   },
   "selector": {

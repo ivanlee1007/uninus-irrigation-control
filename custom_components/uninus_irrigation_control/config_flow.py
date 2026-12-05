@@ -5,10 +5,14 @@ import uuid
 
 import probatio as vol
 
-from homeassistant.config_entries import ConfigEntryState, ConfigFlow, ConfigFlowResult, UnknownEntry
+from homeassistant.config_entries import (
+    ConfigEntry, ConfigEntryState, ConfigFlow, ConfigFlowResult, OptionsFlow, UnknownEntry,
+)
+from homeassistant.core import callback
 from homeassistant.helpers.selector import (
-    EntitySelector, EntitySelectorConfig, NumberSelector, NumberSelectorConfig,
+    BooleanSelector, EntitySelector, EntitySelectorConfig, NumberSelector, NumberSelectorConfig,
     NumberSelectorMode, SelectSelector, SelectSelectorConfig, SelectSelectorMode,
+    TextSelector, TextSelectorConfig,
 )
 
 from . import (
@@ -16,8 +20,12 @@ from . import (
     _failed_outputs, _legacy_commission_targets, _recovery_obligations, _replacement_owner,
     async_apply_config, async_stage_isolated_replacement,
 )
-from .const import DOMAIN
+from .const import (
+    DEFAULT_FAULT_TEMPLATE, DOMAIN, FAULT_NOTIFY_ENABLED, FAULT_NOTIFY_SERVICE,
+    FAULT_NOTIFY_TEMPLATE,
+)
 from .field_schema import field_form_schema
+from .fault_notify import validate_notify_service
 from .zone import MAX_SECONDS, VALID_MODES, ZoneDefinitionError, output_ids, parse_field_config
 
 
@@ -51,8 +59,44 @@ def _edit_action(zone_id):
     return zone_id
 
 
+class UninusIrrigationControlOptionsFlow(OptionsFlow):
+    """Entry options: fault notification service call.
+
+    The structured event channel always fires; this flow only configures the
+    optional direct service call. Saving never reloads the entry - the runtime
+    reads ``entry.options`` when a fault occurs, so changes apply immediately.
+    """
+
+    def _schema(self):
+        options = dict(self.config_entry.options or {})
+        return vol.Schema({
+            vol.Optional(FAULT_NOTIFY_ENABLED,
+                         default=bool(options.get(FAULT_NOTIFY_ENABLED, False))): BooleanSelector(),
+            vol.Optional(FAULT_NOTIFY_SERVICE,
+                         default=options.get(FAULT_NOTIFY_SERVICE)): str,
+            vol.Optional(FAULT_NOTIFY_TEMPLATE,
+                         default=options.get(FAULT_NOTIFY_TEMPLATE) or DEFAULT_FAULT_TEMPLATE):
+                TextSelector(TextSelectorConfig(multiline=True)),
+        })
+
+    async def async_step_init(self, user_input=None) -> ConfigFlowResult:
+        if user_input is not None:
+            if validate_notify_service(user_input.get(FAULT_NOTIFY_SERVICE)) is not None:
+                return self.async_show_form(
+                    step_id="init", data_schema=self._schema(), errors={"base": "own_domain_service"},
+                )
+            return self.async_create_entry(title="", data=user_input)
+        return self.async_show_form(step_id="init", data_schema=self._schema())
+
+
 class UninusIrrigationControlConfigFlow(ConfigFlow, domain=DOMAIN):
     VERSION = 1
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
+        """Fault notification settings live in the entry options flow."""
+        return UninusIrrigationControlOptionsFlow()
 
     async def async_step_user(self, user_input=None) -> ConfigFlowResult:
         if user_input is not None:

@@ -24,6 +24,7 @@ from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.helpers.service import async_register_admin_service
 
 from .const import DOMAIN
+from .fault_notify import FaultNotifier, async_send_test_notification
 from .field_runtime import OUTPUT_CLAIMS, FieldRuntime
 from .frontend import (
     _RESOURCE_LOCK, _async_ensure_card_resource_once, _async_remove_card_resource_locked,
@@ -75,7 +76,7 @@ class EntryRuntime(FieldRuntime):
     disabled_switch_keys: frozenset[str] = frozenset()
 
     def __init__(self, hass: HomeAssistant, config: FieldConfig, entry_id: str, proofs: dict) -> None:
-        super().__init__(hass, config)
+        super().__init__(hass, config, notifier=FaultNotifier(hass, entry_id, config))
         self.entry_id = entry_id
         self.unresolved_outputs: dict[str, list | dict] = {}
         self._proofs = {
@@ -749,6 +750,14 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     )
     async_register_admin_service(
         hass, DOMAIN, "retry_shutdown", _retry_shutdown,
+        schema=probatio.Schema({probatio.Required("entry_id"): str}),
+    )
+
+    async def _test_fault_notification(call: ServiceCall) -> None:
+        await async_send_test_notification(hass, call.data["entry_id"])
+
+    async_register_admin_service(
+        hass, DOMAIN, "test_fault_notification", _test_fault_notification,
         schema=probatio.Schema({probatio.Required("entry_id"): str}),
     )
     return True

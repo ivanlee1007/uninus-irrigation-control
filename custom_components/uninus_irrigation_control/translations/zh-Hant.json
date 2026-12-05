@@ -35,6 +35,15 @@
           "name": "條目 ID"
         }
       }
+    },
+    "test_fault_notification": {
+      "name": "發送故障通知測試",
+      "description": "以範例故障載荷走完整通知管線（故障事件＋已設定服務），驗證故障通知設定。條目須已載入，且已在條目選項啟用故障通知。",
+      "fields": {
+        "entry_id": {
+          "name": "條目 ID"
+        }
+      }
     }
   },
   "config": {
@@ -133,7 +142,29 @@
     "error": {
       "selection_changed": "已選取的輸出已變更或移除。請選擇其他輸出，或重新開啟表單並確認要選取的開關。",
       "invalid_field": "請檢查場域名稱、模式，並以整數秒輸入時間。",
-      "invalid_zone": "請檢查名稱、開關實體、整數秒與區域順序。"
+      "invalid_zone": "請檢查名稱、開關實體、整數秒與區域順序。",
+      "own_domain_service": "通知服務不可為本整合自身的服務（避免故障通知回控灌溉而繞過安全鎖存）。請改選其他服務，或改用事件通道由 automation 處理。"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "故障通知設定",
+        "description": "當灌溉故障發生（輸出開啟未確認，含運轉中失聯；狀態儲存未確認；重啟後需要復原確認）時：永遠發送結構化事件 uninus_irrigation_control_fault，供 automation 以 event trigger 接聽；若以下已啟用，則另呼叫所選服務並帶入渲染後的訊息。通知為 best-effort，不影響安全關閉序列；同一故障只通知一次，成功停止後重置。",
+        "data": {
+          "fault_notify_enabled": "啟用故障通知服務呼叫",
+          "fault_notify_service": "通知服務",
+          "fault_notify_template": "訊息模板"
+        },
+        "data_description": {
+          "fault_notify_enabled": "停用時仍會發送故障事件，但不呼叫服務。",
+          "fault_notify_service": "輸入要呼叫的服務 ID，格式為 domain.service，例如 notify.notify 或 automation.trigger。不可使用本整合自身的服務，避免故障通知回控灌溉而繞過安全鎖存。",
+          "fault_notify_template": "Jinja2 模板。可用變數：field_name、field_id、entry_id、entry_title、zone_id、zone_name、fault_type、entities（清單）、reason、timestamp、mode、message（預格式化摘要）。渲染失敗時自動改用 message。"
+        }
+      }
+    },
+    "error": {
+      "own_domain_service": "通知服務不可為本整合自身的服務（避免故障通知回控灌溉而繞過安全鎖存）。請改選其他服務，或改用事件通道由 automation 處理。"
     }
   },
   "selector": {

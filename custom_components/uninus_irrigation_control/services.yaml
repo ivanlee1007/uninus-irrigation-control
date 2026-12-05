@@ -49,3 +49,12 @@ retry_shutdown:
       required: true
       selector:
         text:
+test_fault_notification:
+  name: "Send fault notification test"
+  description: "Send one sample fault notification through the configured pipeline (fault event plus the service selected in the entry options) to verify the setup. Requires the entry to be loaded and fault notification enabled."
+  fields:
+    entry_id:
+      name: "Entry ID"
+      required: true
+      selector:
+        text:

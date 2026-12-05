@@ -57,9 +57,12 @@ class ZoneState:
 
 
 class FieldRuntime:
-    def __init__(self, hass: HomeAssistant, config: FieldConfig) -> None:
+    def __init__(self, hass: HomeAssistant, config: FieldConfig, *, notifier=None) -> None:
         self.hass = hass
         self.config = config
+        # Best-effort fault notification pipeline (fault_notify.FaultNotifier).
+        # None keeps every notification hook a no-op for offline safety tests.
+        self.fault_notifier = notifier
         self.store: Store = Store(
             hass, STORE_VERSION, f"uninus_irrigation_control.{config.field_id}", atomic_writes=True
         )
@@ -208,8 +211,29 @@ class FieldRuntime:
         st.remaining = 0
         _LOGGER.error("%s: %s: %s", key, err, err.__cause__)
         self._refresh(key)
+        self._notify_fault(key, "store_fault", reason=f"狀態儲存未確認（{err}）")
 
     # ─── helpers ─────────────────────────────────────────────────────────
+
+    def _fault_scope(self, key: str) -> tuple[Zone | None, list[str]]:
+        """Zone and output entities relevant to a fault on one control key."""
+        zones = (tuple(self.config.zones) if key == "__field__"
+                 else tuple(z for z in self.config.zones if z.id == key))
+        if not zones:
+            return None, []
+        entities = [e for z in zones for e in (z.valve, z.motor) if e]
+        return (zones[0] if len(zones) == 1 else None), entities
+
+    def _notify_fault(self, key: str, fault_type: str, *, zone: Zone | None = None,
+                      entities: list[str] | None = None, reason: str = "") -> None:
+        """Best-effort fault notification; never changes safety behaviour."""
+        if self.fault_notifier is None:
+            return
+        if entities is None or zone is None:
+            scope_zone, scope_entities = self._fault_scope(key)
+            zone = scope_zone if zone is None else zone
+            entities = scope_entities if entities is None else entities
+        self.fault_notifier.schedule(key, fault_type, zone=zone, entities=entities, reason=reason)
 
     def _effective_seconds(self, zone: Zone) -> tuple[int, int]:
         if self.config.mode == "linked":
@@ -368,7 +392,9 @@ class FieldRuntime:
             while not on.done():
                 remaining = deadline - time.monotonic()
                 if not stopping.is_set() and (remaining <= 0 or not self._reports(zone.valve, "on")):
-                    self._latch_cycle_fault(zone)
+                    self._latch_cycle_fault(zone, fault_type="valve_unconfirmed",
+                                            reason="啟泵期間失去電磁閥開啟確認",
+                                            entities=[e for e in (zone.valve, zone.motor) if e])
                     self._refresh(self._key(zone))
                 if stopping.is_set():
                     if zone.motor in self._owned[zone.id] and self._reports(zone.motor, "on"):
@@ -475,11 +501,17 @@ class FieldRuntime:
     def _watch_valve(self, zone: Zone, revoke: Callable[[], None]) -> Callable[[], None]:
         return lambda: None  # Core adapter subscribes; the countdown also samples feedback.
 
-    def _latch_cycle_fault(self, zone: Zone) -> None:
+    def _latch_cycle_fault(self, zone: Zone, *, fault_type: str = "cycle_fault",
+                           reason: str = "", entities: list[str] | None = None) -> None:
         key = self._key(zone)
         self._cycle_faults.add(key)
         self._stop_events[key].set()
         self._cycle_state(zone).enabled = False
+        if entities is None:
+            entities = ([zone.valve] +
+                        ([zone.motor] if fault_type == "motor_unconfirmed" and zone.motor else []))
+        self._notify_fault(key, fault_type, zone=zone, entities=entities,
+                           reason=reason or "灌溉輸出開啟未確認")
 
     async def _run_zone_cycle(self, zone: Zone, duration: int) -> bool:
         if self.config.is_linked:
@@ -507,7 +539,9 @@ class FieldRuntime:
         def revoke() -> None:
             if not stopping.is_set():
                 _LOGGER.error("%s: 灌溉中失去輸出開啟確認", zone.name)
-                self._latch_cycle_fault(zone)
+                self._latch_cycle_fault(zone, fault_type="valve_unconfirmed",
+                                        reason="灌溉中失去輸出開啟確認",
+                                        entities=[zone.valve])
 
         try:
             st.phase = VALVE_OPENING
@@ -520,7 +554,9 @@ class FieldRuntime:
             if not await self._turn_on(zone, zone.valve, VALVE_WAIT_TIMEOUT, on_admitted=admitted):
                 if not stopping.is_set():
                     _LOGGER.error("%s: 電磁閥無法確認開啟", zone.name)
-                    self._latch_cycle_fault(zone)
+                    self._latch_cycle_fault(zone, fault_type="valve_unconfirmed",
+                                            reason="電磁閥無法確認開啟",
+                                            entities=[zone.valve])
             elif not stopping.is_set():
                 unwatch = self._watch_valve(zone, revoke)
                 if not self._reports(zone.valve, "on"):
@@ -529,7 +565,9 @@ class FieldRuntime:
                         zone, zone.motor, MOTOR_WAIT_TIMEOUT, pump=True, deadline=deadline):
                     if not stopping.is_set():
                         _LOGGER.error("%s: 馬達無法確認開啟", zone.name)
-                        self._latch_cycle_fault(zone)
+                        self._latch_cycle_fault(zone, fault_type="motor_unconfirmed",
+                                                reason="馬達無法確認開啟",
+                                                entities=[e for e in (zone.valve, zone.motor) if e])
                 elif not stopping.is_set():
                     st.phase = WATERING
                     st.remaining = max(0, math.ceil(deadline - time.monotonic()))
@@ -856,6 +894,7 @@ class FieldRuntime:
         if zones is None or self._outputs_report_off(zones):
             return True
         self._boot_recovery.add(key)
+        self._notify_fault(key, "boot_recovery", reason="輸出狀態未確認關閉，需要復原確認")
         self._stop_events[key].set()
         st.enabled = False
         st.phase = ERROR
@@ -918,6 +957,10 @@ class FieldRuntime:
                 self._cycle_faults.discard(key)
                 self._boot_recovery.discard(key)
                 self._touched.discard(key)
+                if self.fault_notifier is not None:
+                    # Confirmed Stop ends the fault episode; a later fault may
+                    # notify again.
+                    self.fault_notifier.clear(key)
                 st.phase = IDLE
                 st.remaining = 0
                 if self.config.is_linked:
@@ -968,6 +1011,8 @@ class FieldRuntime:
                     self._refresh(key)
                     continue
                 self._boot_recovery.add(key)
+                self._notify_fault(key, "boot_recovery",
+                                   reason="重新啟動時發現輸出狀態可疑，需要復原確認")
                 scope = ()
                 if legacy_suspect:
                     scope = (tuple(z for z in zones if self.config.is_linked and z.id == self.current_zone_id)
