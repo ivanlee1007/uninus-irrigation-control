@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib
+import time
 import json
 import os
 from pathlib import Path
@@ -236,6 +237,37 @@ class RuntimeSafetyTests(unittest.IsolatedAsyncioTestCase):
         key = runtime._key(zone)
         runtime._claim_outputs(key, (zone,))
         return await runtime._run_zone_cycle(zone, 1)
+
+
+    async def test_linked_shared_mode_pauses_once_per_round(self):
+        """Shared-timing linked mode: zones serve back-to-back inside a round;
+        the shared interval follows the whole round (not each zone)."""
+        runtime, relays, _ = self.make_runtime(mode='linked', duration=1, interval=3)
+        await runtime.enable_field()
+        try:
+            # Zone 2's valve is dispatched right after zone 1 finishes (~1s),
+            # not after a 3s per-zone pause (~4s).
+            started = time.monotonic()
+            await asyncio.wait_for(relays.entered_event(('on', OTHER_VALVE)).wait(), 5)
+            self.assertLess(time.monotonic() - started, 2.0)
+
+            # After the last zone completes, the single shared interval begins
+            # with both zones marked done.
+            deadline = time.monotonic() + 5
+            while runtime.phase != 'pause' and time.monotonic() < deadline:
+                await asyncio.sleep(0.05)
+            self.assertEqual(runtime.phase, 'pause')
+            snap = runtime.snapshot()
+            self.assertEqual([z['status'] for z in snap['zones']], ['done', 'done'])
+            self.assertGreater(snap['remaining'], 0)
+
+            # After the interval the round restarts at the first zone.
+            deadline = time.monotonic() + 5
+            while relays.calls.count(('on', VALVE)) < 2 and time.monotonic() < deadline:
+                await asyncio.sleep(0.05)
+            self.assertEqual(relays.calls.count(('on', VALVE)), 2)
+        finally:
+            await runtime.disable_field()
 
     async def test_linked_zero_interval_reuses_pump_only_after_confirmed_closure(self):
         for mode in ('linked', 'linked_independent'):

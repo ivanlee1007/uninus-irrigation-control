@@ -646,18 +646,35 @@ class FieldRuntime:
         try:
             while self.enabled and self.config.zones:
                 self._round_results.clear()
-                for zone in self.config.zones:
-                    if not self.enabled:
-                        return
-                    interval, duration = self._effective_seconds(zone)
-                    completed = await self._run_zone_cycle(zone, duration)
-                    if not self.enabled:
-                        return
-                    self._round_results[zone.id] = "done" if completed else "failed"
-                    if not completed:
-                        self._refresh("__field__")
-                        return
-                    await self._pause_loop(zone, interval)
+                if self.config.mode == "linked":
+                    # Shared timing: all zones serve in one round without any
+                    # per-zone interval; a single shared interval follows the
+                    # round, then the loop restarts at the first zone.
+                    for zone in self.config.zones:
+                        if not self.enabled:
+                            return
+                        _, duration = self._effective_seconds(zone)
+                        completed = await self._run_zone_cycle(zone, duration)
+                        if not self.enabled:
+                            return
+                        self._round_results[zone.id] = "done" if completed else "failed"
+                        if not completed:
+                            self._refresh("__field__")
+                            return
+                    await self._pause_loop(self.config.zones[0], self.config.shared_interval)
+                else:
+                    for zone in self.config.zones:
+                        if not self.enabled:
+                            return
+                        interval, duration = self._effective_seconds(zone)
+                        completed = await self._run_zone_cycle(zone, duration)
+                        if not self.enabled:
+                            return
+                        self._round_results[zone.id] = "done" if completed else "failed"
+                        if not completed:
+                            self._refresh("__field__")
+                            return
+                        await self._pause_loop(zone, interval)
         except asyncio.CancelledError:
             self.enabled = False
         finally:
