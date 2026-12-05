@@ -146,6 +146,12 @@ class UninusIrrigationControlConfigFlow(ConfigFlow, domain=DOMAIN):
                 return await self.async_step_remove_zone()
             try:
                 row = dict(user_input)
+                # The motor field is optional; frontends may submit "" (or a
+                # null) when the field was cleared. Normalize to None before
+                # validation and persistence so an emptied motor never
+                # survives as a stale entity or a string that parse rejects.
+                if "motor" in row and not (isinstance(row["motor"], str) and row["motor"].strip()):
+                    row["motor"] = None
                 matches = [self._selection_matches(value.strip()) for role in ("valve", "motor")
                            if isinstance(value := row.get(role), str) and value.strip()]
                 if not all(matches):
@@ -175,7 +181,7 @@ class UninusIrrigationControlConfigFlow(ConfigFlow, domain=DOMAIN):
         schema = {
             vol.Required("name"): str,
             vol.Required("valve"): switch,
-            vol.Optional("motor"): switch,
+            vol.Optional("motor"): vol.Any(switch, str),
             vol.Required("interval"): _number(maximum=MAX_SECONDS),
             vol.Required("duration"): _number(maximum=MAX_SECONDS),
             vol.Required("position"): _number(1, maximum, seconds=False),
@@ -184,7 +190,10 @@ class UninusIrrigationControlConfigFlow(ConfigFlow, domain=DOMAIN):
             schema[vol.Optional("remove")] = bool
         suggestions = dict(user_input if user_input is not None else defaults)
         for role in ("valve", "motor"):
-            if isinstance(value := suggestions.get(role), str) and not self._selection_matches(value.strip()):
+            value = suggestions.get(role)
+            if isinstance(value, str) and not value.strip():
+                suggestions.pop(role)
+            elif isinstance(value, str) and not self._selection_matches(value.strip()):
                 suggestions.pop(role)
         return self.async_show_form(step_id="zone", errors=errors, data_schema=(
             self.add_suggested_values_to_schema(vol.Schema(schema), suggestions)

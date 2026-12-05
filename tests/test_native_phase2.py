@@ -401,6 +401,44 @@ class NativePhase2(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(entry.state, ConfigEntryState.NOT_LOADED)
         self.assertFalse(hasattr(entry, "runtime_data"))
 
+    async def test_reconfigure_zone_motor_removal(self):
+        """Removing the motor switch in the zone form must clear it from the saved config.
+
+        Covers both submission shapes the frontend can produce: an explicit
+        "" and the optional field omitted entirely.
+        """
+        entry = await self.seed()
+        flows = self.hass.config_entries.flow
+        form = await flows.async_init(DOMAIN, context={"source": "reconfigure", "entry_id": entry.entry_id})
+        form = await flows.async_configure(form["flow_id"], {"name": "Legacy", "mode": "independent",
+                                                             "shared_interval": 222, "shared_duration": 22})
+        # zone old-a: valve switch.fixture_e, motor switch.fixture_p, 234/23s — zone with a motor
+        form = await flows.async_configure(form["flow_id"], {"action": "old-a"})
+        self.assertEqual(form["step_id"], "zone", form)
+        base = {"name": "East", "valve": "switch.fixture_e", "interval": 234,
+                "duration": 23, "position": 1}
+        # First submission: frontend clears the field by submitting "".
+        form = await flows.async_configure(form["flow_id"], base | {"motor": ""})
+        self.assertEqual(form["step_id"], "zones", form)
+        # Re-enter the same zone form: motor must be empty and carry no stale suggestion.
+        form = await flows.async_configure(form["flow_id"], {"action": "old-a"})
+        self.assertEqual(form["step_id"], "zone", form)
+        motor_desc = None
+        for key, _ in form["data_schema"].schema.items():
+            if str(key).strip("'\"") == "motor":
+                motor_desc = getattr(key, "description", None)
+                break
+        self.assertIsNone(motor_desc, form["data_schema"].schema)
+        # Second submission: optional field omitted entirely.
+        form = await flows.async_configure(form["flow_id"], base)
+        self.assertEqual(form["step_id"], "zones", form)
+        with patch.object(self.hass.config_entries, "async_reload", wraps=self.hass.config_entries.async_reload):
+            result = await flows.async_configure(form["flow_id"], {"action": "save"})
+        self.assertEqual(result.get("reason"), "reconfigure_successful", result)
+        zones = {z["id"]: z for z in entry.data["zones"]}
+        self.assertEqual(zones["old-a"]["valve"], "switch.fixture_e", entry.data["zones"])
+        self.assertIsNone(zones["old-a"]["motor"], entry.data["zones"])
+
     async def test_native_reconfigure_preserves_order_and_ids(self):
         entry = await self.seed()
         flows = self.hass.config_entries.flow
