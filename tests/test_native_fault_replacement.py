@@ -130,6 +130,114 @@ class NativeFaultReplacement(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(restored.runtime_data.zone_snapshot("old-a")["enabled"])
         self.assertEqual(commands, [])
 
+    async def test_fresh_registry_row_does_not_inherit_independent_sharing(self):
+        motor = "switch.fixture_p"
+        commands = self.record_fixture_outputs()
+        entry = await self.seed()
+        self.assertTrue(await self.hass.config_entries.async_unload(entry.entry_id))
+        zones = [zone | {"motor": motor} for zone in native.ZONES]
+        self.hass.config_entries.async_update_entry(entry, data=dict(entry.data) | {"zones": zones})
+        saved = dict(entry.data)
+        await Store(self.hass, 1, f"{native.DOMAIN}.legacy", atomic_writes=True).async_save(
+            {"zones": {"old-a": {"phase": "watering", "touched": True}}})
+        self.assertTrue(await self.hass.config_entries.async_setup(entry.entry_id))
+        registry = er.async_get(self.hass)
+        registry.async_remove(motor)
+        self.hass.states.async_remove(motor)
+        new = registry.async_get_or_create("switch", "fixture", "new_shared_pump", suggested_object_id="fixture_p")
+        self.assertEqual(new.entity_id, motor)
+        self.assertNotEqual(new.id, saved["output_identities"][motor][0])
+        self.hass.states.async_set(motor, "off")
+        with self.assertLogs(f"custom_components.{native.DOMAIN}", level="ERROR"):
+            self.assertFalse(await self.hass.config_entries.async_unload(entry.entry_id))
+        flow, fid = await self.open_zones(entry)
+        for i, zone in enumerate(zones, 1):
+            form = await flow.async_configure(fid, {"action": zone["id"]})
+            self.assertEqual(form.get("step_id"), "zone", form)
+            result = await flow.async_configure(fid, {
+                **{key: zone[key] for key in ("name", "valve", "interval", "duration")},
+                "replacement_motor": motor, "position": i,
+            })
+            self.assertEqual(result.get("step_id"), "zones", result)
+        refused = await flow.async_configure(fid, {"action": "save"})
+        self.assertEqual(refused.get("reason"), "replacement_not_safe", refused)
+        self.assertEqual(dict(entry.data), saved)
+        self.assertEqual(commands, [])
+
+    async def test_keep_old_missing_binding_is_explicit_and_preserves_saved_proof(self):
+        valve = "switch.fixture_w"
+        commands = self.record_fixture_outputs()
+        entry = await self.seed()
+        proof = entry.data["output_identities"][valve]
+        self.assertTrue(await self.hass.config_entries.async_unload(entry.entry_id))
+        store = Store(self.hass, 1, f"{native.DOMAIN}.legacy", atomic_writes=True)
+        await store.async_save({"zones": {"old-b": {"phase": "watering", "touched": True}}})
+        registry = er.async_get(self.hass)
+        registry.async_update_entity(valve, new_entity_id="switch.old_w_renamed")
+        self.hass.states.async_remove(valve)
+        self.assertTrue(await self.hass.config_entries.async_setup(entry.entry_id))
+        with self.assertLogs(f"custom_components.{native.DOMAIN}", level="ERROR"):
+            self.assertFalse(await self.hass.config_entries.async_unload(entry.entry_id))
+        before = Path(store.path).read_bytes()
+        flow, fid = await self.open_zones(entry)
+        form = await flow.async_configure(fid, {"action": "old-b"})
+        markers = {str(key): key.description or {} for key in form["data_schema"].schema}
+        self.assertNotIn("suggested_value", markers["valve"])
+        self.assertIn("keep_old_valve", markers)
+        row = {"name": "West renamed", "interval": 123, "duration": 12, "position": 1}
+        for attempted in ({"valve": valve}, {"valve": valve, "keep_old_valve": True}):
+            form = await flow.async_configure(fid, row | attempted)
+            self.assertEqual(form.get("errors"), {"base": "selection_changed"}, form)
+        form = await flow.async_configure(fid, row | {"keep_old_valve": True})
+        self.assertEqual(form.get("step_id"), "zones", form)
+        form = await flow.async_configure(fid, {"action": "save"})
+        self.assertEqual(form.get("step_id"), "save_quarantined_settings", form)
+        self.assertEqual((await flow.async_configure(fid, {"confirm": True})).get("reason"),
+                         "partial_replacement_saved_restart")
+        self.assertEqual(entry.data["unresolved_outputs"], {valve: proof})
+        self.assertEqual(entry.data["zones"][0]["name"], "West renamed")
+        self.assertEqual(Path(store.path).read_bytes(), before)
+        self.assertEqual(commands, [])
+
+    async def test_carried_reservation_ignores_foreign_occupant_but_new_admission_checks_it(self):
+        survivor, other_output = "switch.fixture_w", "switch.fixture_new"
+        commands = self.record_fixture_outputs()
+        entry, checkpoint = await self.seed_failed_checkpoint({survivor: "on"}, ("old-b",))
+        before = checkpoint.read_bytes()
+        baseline = dict(entry.data)
+        rival = ConfigEntry(version=1, minor_version=1, domain=native.DOMAIN, title="Rival", source="user",
+                            data={"field_id": "rival", "name": "Rival", "mode": "independent", "zones": []},
+                            options={}, unique_id="rival", discovery_keys={}, subentries_data=[])
+        await self.hass.config_entries.async_add(rival)
+        await self.hass.services.async_call(native.DOMAIN, "sync_field", {
+            "entry_id": rival.entry_id, "name": "Rival", "mode": "independent",
+            "zones": [{"id": "rival-zone", "name": "Rival", "valve": other_output, "interval": 100, "duration": 10}],
+        }, blocking=True)
+        registry = er.async_get(self.hass)
+        registry.async_update_entity(survivor, new_entity_id="switch.original_west")
+        self.hass.states.async_remove(survivor)
+        registry.async_update_entity(other_output, new_entity_id=survivor)
+        self.hass.states.async_set(survivor, "off")
+
+        row = {"name": "West renamed", "interval": 123, "duration": 12, "position": 1}
+        flow, fid = await self.open_zones(entry)
+        await flow.async_configure(fid, {"action": "old-b"})
+        await flow.async_configure(fid, row | {"replacement_valve": survivor})
+        refused = await flow.async_configure(fid, {"action": "save"})
+        self.assertEqual(refused.get("reason"), "replacement_not_safe", refused)
+        self.assertEqual(dict(entry.data), baseline)
+
+        flow, fid = await self.open_zones(entry)
+        await flow.async_configure(fid, {"action": "old-b"})
+        await flow.async_configure(fid, row | {"keep_old_valve": True})
+        form = await flow.async_configure(fid, {"action": "save"})
+        self.assertEqual(form.get("step_id"), "save_quarantined_settings", form)
+        self.assertEqual((await flow.async_configure(fid, {"confirm": True})).get("reason"),
+                         "partial_replacement_saved_restart")
+        self.assertEqual(entry.data["unresolved_outputs"], {survivor: baseline["output_identities"][survivor]})
+        self.assertEqual(Path(checkpoint).read_bytes(), before)
+        self.assertEqual(commands, [])
+
     async def test_provider_refusing_motor_off_keeps_valve_owned_through_partial_repair(self):
         motor, valve, replacement = "switch.fixture_p", "switch.fixture_e", "switch.fixture_new"
         entry = await self.seed()
@@ -170,10 +278,13 @@ class NativeFaultReplacement(unittest.IsolatedAsyncioTestCase):
         rejected = await flow.async_configure(fid, {"isolated": False})
         self.assertEqual(rejected.get("reason"), "isolation_not_confirmed")
         self.assertEqual(entry.data["zones"][1]["motor"], motor)
+        # A state update is not completion of the still-owned live Stop.
+        self.hass.states.async_set(valve, "off")
         flow, fid = await self.open_zones(entry)
         await self.edit_motor(flow, fid, replacement)
         form = await flow.async_configure(fid, {"action": "save"})
         self.assertEqual(form.get("step_id"), "replace_isolated_outputs", form)
+        self.assertEqual(form["description_placeholders"]["unresolved"], valve)
         result = await flow.async_configure(fid, {"isolated": True})
         self.assertEqual(result.get("reason"), "partial_replacement_saved_restart", result)
         self.assertEqual(commands, after_failure)
@@ -251,6 +362,55 @@ class NativeFaultReplacement(unittest.IsolatedAsyncioTestCase):
                 release.set()
                 result = await asyncio.wait_for(confirmation, 8)
         self.assertEqual(result.get("reason"), "replacement_saved_restart", result)
+
+    async def test_partial_unlink_shared_failed_motor_while_replacing_valve(self):
+        await self.check_partial_unlink_shared_failed_motor(replace_valve=True)
+
+    async def test_partial_unlink_shared_failed_motor_without_retiring_any_output(self):
+        await self.check_partial_unlink_shared_failed_motor(replace_valve=False)
+
+    async def check_partial_unlink_shared_failed_motor(self, *, replace_valve):
+        a, b, motor, new = ('switch.fixture_e', 'switch.fixture_w', 'switch.fixture_p', 'switch.fixture_new')
+        commands = self.record_fixture_outputs()
+        entry = await self.seed()
+        self.assertTrue(await self.hass.config_entries.async_unload(entry.entry_id))
+        zones = [zone | {'motor': motor} for zone in native.ZONES]
+        self.hass.config_entries.async_update_entry(entry, data=dict(entry.data) | {'mode': 'linked', 'zones': zones})
+        failed = {a: 'unavailable', b: 'unavailable', motor: 'unknown'}
+        await Store(self.hass, 1, f'{native.DOMAIN}.legacy', atomic_writes=True).async_save(
+            {'field': {'phase': 'watering', 'touched': True}})
+        for entity, state in failed.items():
+            self.hass.states.async_set(entity, state)
+        self.assertTrue(await self.hass.config_entries.async_setup(entry.entry_id))
+        with self.assertLogs(f'custom_components.{native.DOMAIN}', level='ERROR'):
+            self.assertFalse(await self.hass.config_entries.async_unload(entry.entry_id))
+        flow = self.hass.config_entries.flow
+        form = await flow.async_init(native.DOMAIN, context={'source': 'reconfigure', 'entry_id': entry.entry_id})
+        fid = form['flow_id']
+        await flow.async_configure(fid, {'name': 'Legacy', 'mode': 'linked', 'shared_interval': 222, 'shared_duration': 22})
+        await flow.async_configure(fid, {'action': 'old-a'})
+        valve = new if replace_valve else a
+        form = await flow.async_configure(fid, {'name': 'East', 'valve': valve, 'interval': 234, 'duration': 23, 'position': 2})
+        self.assertEqual(form.get('step_id'), 'zones', form)
+        form = await flow.async_configure(fid, {'action': 'save'})
+        if replace_valve:
+            self.assertEqual(form.get('step_id'), 'replace_isolated_outputs', form)
+            self.assertEqual(form['description_placeholders']['outputs'], a)
+        else:
+            self.assertEqual(form.get('step_id'), 'save_quarantined_settings', form)
+        self.assertEqual(set(form['description_placeholders']['unresolved'].split(', ')),
+                         {b, motor} if replace_valve else {a, b, motor})
+        result = await flow.async_configure(fid, {'isolated' if replace_valve else 'confirm': True})
+        self.assertEqual(result.get('reason'), 'partial_replacement_saved_restart', result)
+        saved_proof = entry.data['output_identities'][motor]
+        restarted = await self.fresh_core(failed, commands)
+        loaded = restarted.config_entries.async_get_entry(entry.entry_id)
+        self.assertEqual(loaded.state, ConfigEntryState.LOADED)
+        self.assertEqual(loaded.data['unresolved_outputs'][motor], saved_proof)
+        self.assertEqual([(z['id'], z['valve'], z['motor']) for z in loaded.data['zones']],
+                         [('old-b', b, motor), ('old-a', valve, None)])
+        self.assertFalse(loaded.runtime_data.ready)
+        self.assertEqual(commands, [])
 
     async def test_partial_recovery_persists_old_proof_and_fences_every_control_after_restart(self):
         motor, survivor, replacement = "switch.fixture_p", "switch.fixture_w", "switch.fixture_new"
@@ -404,6 +564,144 @@ class NativeFaultReplacement(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(commands, [])
 
 
+    async def test_mixed_settlement_and_retirement_requires_both_consents(self):
+        motor, survivor, replacement = "switch.fixture_p", "switch.fixture_w", "switch.fixture_new"
+        commands = self.record_fixture_outputs()
+        entry, checkpoint = await self.seed_failed_checkpoint({motor: "unavailable", survivor: "on"},
+                                                              ("old-a", "old-b"))
+        before = checkpoint.read_bytes()
+        baseline = dict(entry.data)
+        self.hass.states.async_set(survivor, "off")
+        for isolated in (False, True):
+            flow, fid = await self.open_zones(entry)
+            await self.edit_motor(flow, fid, replacement)
+            form = await flow.async_configure(fid, {"action": "save"})
+            self.assertEqual(form.get("step_id"), "settle_recovered_outputs", form)
+            self.assertEqual(form["description_placeholders"], {"outputs": survivor, "unresolved": "—"})
+            form = await flow.async_configure(fid, {"settled": True})
+            self.assertEqual(form.get("step_id"), "replace_isolated_outputs", form)
+            self.assertEqual(form["description_placeholders"], {"outputs": motor, "unresolved": "—"})
+            self.assertEqual(dict(entry.data), baseline)
+            result = await flow.async_configure(fid, {"isolated": isolated})
+            self.assertEqual(result.get("reason"), "replacement_saved_restart" if isolated else "isolation_not_confirmed")
+        self.assertNotIn("unresolved_outputs", entry.data)
+        self.assertEqual(entry.data["output_identities"][survivor], baseline["output_identities"][survivor])
+        self.assertEqual(entry.data["zones"][1]["motor"], replacement)
+        self.assertEqual(checkpoint.read_bytes(), before)
+        self.assertEqual(commands, [])
+
+    async def test_retirement_keeps_reviewed_scope_when_old_output_recovers(self):
+        await self.check_retirement_scope(fail_new=False)
+
+    async def test_retirement_rejects_a_failure_outside_reviewed_scope(self):
+        await self.check_retirement_scope(fail_new=True)
+
+    async def check_retirement_scope(self, *, fail_new):
+        motor, late, other = "switch.fixture_p", "switch.fixture_w", "switch.fixture_e"
+        commands = self.record_fixture_outputs()
+        entry, checkpoint = await self.seed_failed_checkpoint({motor: "unavailable"})
+        baseline, before = dict(entry.data), checkpoint.read_bytes()
+        self.hass.states.async_set(late, "unavailable")
+        flow, fid = await self.open_zones(entry)
+        await flow.async_configure(fid, {"action": "old-b"})
+        await flow.async_configure(fid, {"name": "West", "valve": late, "interval": 123,
+                                        "duration": 12, "position": 1, "remove": True})
+        await flow.async_configure(fid, {"confirm": True})
+        form = await flow.async_configure(fid, {"action": "save"})
+        self.assertEqual(form.get("step_id"), "replace_isolated_outputs", form)
+        self.assertEqual(form["description_placeholders"], {"outputs": late, "unresolved": motor})
+        self.hass.states.async_set(late, "off")
+        if fail_new:
+            self.hass.states.async_set(other, "unavailable")
+        result = await flow.async_configure(fid, {"isolated": True})
+        if fail_new:
+            self.assertEqual(result.get("reason"), "config_changed", result)
+            self.assertEqual(dict(entry.data), baseline)
+        else:
+            self.assertEqual(result.get("reason"), "partial_replacement_saved_restart", result)
+            self.assertEqual(set(entry.data["unresolved_outputs"]), {motor})
+        self.assertEqual(checkpoint.read_bytes(), before)
+        self.assertEqual(commands, [])
+
+    async def test_review_does_not_authorize_a_replaced_current_selection(self):
+        motor, replacement = "switch.fixture_p", "switch.fixture_new"
+        commands = self.record_fixture_outputs()
+        entry, checkpoint = await self.seed_failed_checkpoint({motor: "unavailable"})
+        baseline, before = dict(entry.data), checkpoint.read_bytes()
+        flow, fid = await self.open_zones(entry)
+        await self.edit_motor(flow, fid, replacement)
+        form = await flow.async_configure(fid, {"action": "save"})
+        self.assertEqual(form.get("step_id"), "replace_isolated_outputs", form)
+        registry = er.async_get(self.hass)
+        selected = registry.async_get(replacement).id
+        registry.async_remove(replacement)
+        self.hass.states.async_remove(replacement)
+        foreign = registry.async_get_or_create("switch", "fixture", "after_review", suggested_object_id="fixture_new")
+        self.assertEqual(foreign.entity_id, replacement)
+        self.assertNotEqual(foreign.id, selected)
+        self.hass.states.async_set(replacement, "off")
+        result = await flow.async_configure(fid, {"isolated": True})
+        self.assertEqual(result.get("reason"), "replacement_not_safe", result)
+        self.assertEqual(dict(entry.data), baseline)
+        self.assertEqual(checkpoint.read_bytes(), before)
+        self.assertEqual(commands, [])
+
+    async def test_exact_off_settles_one_output_and_carries_other_through_mode_change(self):
+        motor, survivor = "switch.fixture_p", "switch.fixture_w"
+        failed = {motor: "unavailable", survivor: "on"}
+        commands = self.record_fixture_outputs()
+        entry, checkpoint = await self.seed_failed_checkpoint(failed, ("old-a", "old-b"))
+        before = checkpoint.read_bytes()
+        flow, fid = await self.open_zones(entry)
+        await flow.async_configure(fid, {"action": "old-a"})
+        await flow.async_configure(fid, {"name": "Renamed East", "valve": "switch.fixture_e", "motor": motor,
+                                       "interval": 234, "duration": 23, "position": 2})
+        form = await flow.async_configure(fid, {"action": "save"})
+        self.assertEqual(form.get("step_id"), "save_quarantined_settings", form)
+        result = await flow.async_configure(fid, {"confirm": True})
+        self.assertEqual(result.get("reason"), "partial_replacement_saved_restart", result)
+        self.assertEqual(set(entry.data["unresolved_outputs"]), {motor, survivor})
+
+        hass = await self.fresh_core({survivor: "on"}, commands)
+        restored = hass.config_entries.async_get_entry(entry.entry_id)
+        flow = hass.config_entries.flow
+        form = await flow.async_init(native.DOMAIN, context={"source": "reconfigure", "entry_id": entry.entry_id})
+        fid = form["flow_id"]
+        await flow.async_configure(fid, {"name": "Revised", "mode": "linked",
+                                       "shared_interval": 777, "shared_duration": 33})
+        form = await flow.async_configure(fid, {"action": "save"})
+        self.assertEqual(form.get("step_id"), "settle_recovered_outputs", form)
+        self.assertEqual(form["description_placeholders"], {"outputs": motor, "unresolved": survivor})
+        result = await flow.async_configure(fid, {"settled": True})
+        self.assertEqual(result.get("reason"), "partial_replacement_saved_restart", result)
+        self.assertEqual(restored.data["unresolved_outputs"], {survivor: entry.data["output_identities"][survivor]})
+        self.assertEqual(checkpoint.read_bytes(), before)
+        hass = await self.fresh_core({survivor: "on"}, commands)
+        loaded = hass.config_entries.async_get_entry(entry.entry_id)
+        self.assertEqual((loaded.title, loaded.data["mode"], loaded.data["shared_interval"]), ("Revised", "linked", 777))
+        self.assertFalse(loaded.runtime_data.ready)
+        self.assertEqual(set(loaded.runtime_data.unresolved_outputs), {survivor})
+
+        # Linked variants reuse the same checkpoint format; switching back
+        # to independent must also preserve the same output-level quarantine.
+        for mode in ("linked_independent", "independent"):
+            flow = hass.config_entries.flow
+            form = await flow.async_init(native.DOMAIN, context={"source": "reconfigure", "entry_id": entry.entry_id})
+            fid = form["flow_id"]
+            await flow.async_configure(fid, {"name": "Revised", "mode": mode,
+                                            "shared_interval": 777, "shared_duration": 33})
+            form = await flow.async_configure(fid, {"action": "save"})
+            self.assertEqual(form.get("step_id"), "save_quarantined_settings", form)
+            result = await flow.async_configure(fid, {"confirm": True})
+            self.assertEqual(result.get("reason"), "partial_replacement_saved_restart", result)
+            hass = await self.fresh_core({survivor: "on"}, commands)
+            loaded = hass.config_entries.async_get_entry(entry.entry_id)
+            self.assertEqual(loaded.data["mode"], mode)
+            self.assertFalse(loaded.runtime_data.ready)
+            self.assertEqual(loaded.data["unresolved_outputs"], {survivor: entry.data["output_identities"][survivor]})
+        self.assertEqual(checkpoint.read_bytes(), before)
+        self.assertEqual(commands, [])
+
     async def test_recovered_exact_off_can_settle_unchanged_and_is_rechecked_after_write(self):
         motor, survivor, replacement = "switch.fixture_p", "switch.fixture_w", "switch.fixture_new"
         commands = self.record_fixture_outputs()
@@ -422,7 +720,7 @@ class NativeFaultReplacement(unittest.IsolatedAsyncioTestCase):
         flow, fid = await self.open_zones(restored)
         form = await flow.async_configure(fid, {"action": "save"})
         self.assertEqual(form.get("step_id"), "settle_recovered_outputs", form)
-        self.assertEqual(form["description_placeholders"], {"outputs": survivor})
+        self.assertEqual(form["description_placeholders"], {"outputs": survivor, "unresolved": "—"})
         store = hass.config_entries._store
         write = store._write_prepared_data
         entered = asyncio.Event()

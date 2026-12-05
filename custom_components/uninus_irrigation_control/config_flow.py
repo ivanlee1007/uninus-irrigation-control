@@ -78,7 +78,10 @@ class UninusIrrigationControlConfigFlow(ConfigFlow, domain=DOMAIN):
                 return self.async_abort(reason="config_persistence_uncertain")
             self._baseline = dict(entry.data)
             owner = _replacement_owner(self.hass, entry, self._baseline)
-            self._replacement = owner is not None and bool(_failed_outputs(owner) or _recovery_obligations(owner))
+            self._recovery_owner = owner
+            self._replacement = owner is not None and bool(
+                _failed_outputs(owner) or owner.recovery_failed_outputs or _recovery_obligations(owner)
+            )
             if entry.state is ConfigEntryState.FAILED_UNLOAD and not self._replacement:
                 return self.async_abort(reason="reconfigure_failed_unload")
             if ((entry.state is not ConfigEntryState.LOADED and not self._replacement)
@@ -92,6 +95,7 @@ class UninusIrrigationControlConfigFlow(ConfigFlow, domain=DOMAIN):
             runtime = getattr(entry, "runtime_data", None)
             self._selected: dict[str, OutputIdentity | None] = {}
             self._fresh: dict[tuple[str, str], OutputIdentity] = {}
+            self._keep: dict[tuple[str, str], str] = {}
             self._commission_seen: dict[str, OutputIdentity] = {}
             for target in output_ids(config.zones):
                 expected = runtime._proofs.get(target) if runtime is not None else None
@@ -118,10 +122,9 @@ class UninusIrrigationControlConfigFlow(ConfigFlow, domain=DOMAIN):
 
     @staticmethod
     def _replacement_receipt(data, *, settle=False):
-        if settle:
-            return "recovery_settled_restart"
-        return ("partial_replacement_saved_restart" if data.get("unresolved_outputs")
-                else "replacement_saved_restart")
+        if data.get("unresolved_outputs"):
+            return "partial_replacement_saved_restart"
+        return "recovery_settled_restart" if settle else "replacement_saved_restart"
 
     async def async_step_replace_isolated_outputs(self, user_input=None) -> ConfigFlowResult:
         if user_input is None:
@@ -137,7 +140,7 @@ class UninusIrrigationControlConfigFlow(ConfigFlow, domain=DOMAIN):
             return self.async_abort(reason="isolation_not_confirmed")
         if self._commission_targets:
             return await self.async_step_commission_legacy_outputs()
-        return await self._async_save_repair(settle=False)
+        return await self._async_save_repair()
 
     async def async_step_commission_legacy_outputs(self, user_input=None) -> ConfigFlowResult:
         if user_input is None:
@@ -148,43 +151,64 @@ class UninusIrrigationControlConfigFlow(ConfigFlow, domain=DOMAIN):
             )
         if not user_input["commissioned"]:
             return self.async_abort(reason="commissioning_not_confirmed")
-        return await self._async_save_repair(settle=False, commissioned=self._commission_targets)
+        return await self._async_save_repair(commissioned=self._commission_targets)
 
     async def async_step_settle_recovered_outputs(self, user_input=None) -> ConfigFlowResult:
         if user_input is None:
             return self.async_show_form(
                 step_id="settle_recovered_outputs",
                 data_schema=vol.Schema({vol.Required("settled", default=False): bool}),
-                description_placeholders={"outputs": ", ".join(sorted(self._isolated_outputs))},
+                description_placeholders={
+                    "outputs": ", ".join(sorted(self._settled_outputs)),
+                    "unresolved": ", ".join(sorted(self._replacement_data.get("unresolved_outputs", {}))) or "—",
+                },
             )
         if not user_input["settled"]:
             return self.async_abort(reason="recovery_not_confirmed")
-        return await self._async_save_repair(settle=True)
+        if self._isolated_outputs:
+            return await self.async_step_replace_isolated_outputs()
+        return await self._async_save_repair()
 
-    async def _async_save_repair(self, *, settle, commissioned=()) -> ConfigFlowResult:
+    async def async_step_save_quarantined_settings(self, user_input=None) -> ConfigFlowResult:
+        if user_input is None:
+            return self.async_show_form(
+                step_id="save_quarantined_settings",
+                data_schema=vol.Schema({vol.Required("confirm", default=False): bool}),
+                description_placeholders={"unresolved": ", ".join(sorted(self._replacement_data["unresolved_outputs"]))},
+            )
+        if not user_input["confirm"]:
+            return self.async_abort(reason="recovery_not_confirmed")
+        return await self._async_save_repair()
+
+    async def _async_save_repair(self, *, commissioned=()) -> ConfigFlowResult:
         try:
             await async_stage_isolated_replacement(
                 self.hass, self._get_reconfigure_entry(), self._baseline, self._replacement_config,
-                self._selected, self._isolated_outputs, fresh=self._fresh, expected_data=self._replacement_data,
-                expected_runtime=self._replacement_runtime, settle=settle, commissioned=commissioned,
+                self._selected, (self._isolated_outputs, self._settled_outputs, self._replacement_data),
+                fresh=self._fresh, expected_runtime=self._replacement_runtime, commissioned=commissioned,
             )
         except UnknownEntry:
             return self.async_abort(reason="config_changed")
         except ConfigurationChangeError as err:
             return self.async_abort(reason=str(err))
-        return self.async_abort(reason=self._replacement_receipt(self._replacement_data, settle=settle))
+        return self.async_abort(reason=self._replacement_receipt(
+            self._replacement_data, settle=bool(self._settled_outputs and not self._isolated_outputs),
+        ))
 
     async def _async_review_repair(self, entry, config) -> ConfigFlowResult:
         runtime = entry.runtime_data
-        settle = config == runtime.config and not self._fresh
-        self._isolated_outputs, self._replacement_data = _isolated_replacement_data(
-            self.hass, entry, self._baseline, config, self._selected, self._fresh, settle=settle,
+        self._isolated_outputs, self._settled_outputs, self._replacement_data = _isolated_replacement_data(
+            self.hass, entry, self._baseline, config, self._selected, self._fresh,
+            keep=self._keep.values(),
         )
+
         self._replacement_runtime = runtime
         self._replacement_config = config
         self._commission_targets = _legacy_commission_targets(runtime, config, self._isolated_outputs)
-        if settle:
+        if self._settled_outputs:
             return await self.async_step_settle_recovered_outputs()
+        if not self._isolated_outputs:
+            return await self.async_step_save_quarantined_settings()
         return await self.async_step_replace_isolated_outputs()
 
     async def async_step_zones(self, user_input=None) -> ConfigFlowResult:
@@ -208,7 +232,8 @@ class UninusIrrigationControlConfigFlow(ConfigFlow, domain=DOMAIN):
                 except ConfigurationChangeError as err:
                     runtime = _replacement_owner(self.hass, entry, self._baseline)
                     if (str(err) in ("reload_failed", "entry_not_loaded")
-                            and runtime is not None and (_failed_outputs(runtime) or _recovery_obligations(runtime))):
+                            and runtime is not None and (_failed_outputs(runtime) or runtime.recovery_failed_outputs
+                                                         or _recovery_obligations(runtime))):
                         try:
                             return await self._async_review_repair(entry, config)
                         except ConfigurationChangeError:
@@ -240,6 +265,15 @@ class UninusIrrigationControlConfigFlow(ConfigFlow, domain=DOMAIN):
         # from the original human selection. Reopening starts a fresh ledger.
         return self._selected.setdefault(target, current) == current
 
+    def _quarantine_selectors(self, old):
+        if not self._replacement or not old:
+            return {}
+        runtime = self._recovery_owner
+        return {role: target for role in ("valve", "motor")
+                if (target := old.get(role)) in runtime._proofs
+                and (not runtime._binding_matches(target) or (old["id"], role) in self._keep)
+                and (old["id"], role) not in self._fresh}
+
     async def async_step_zone(self, user_input=None) -> ConfigFlowResult:
         zones = self._draft["zones"]
         index = self._zone_index
@@ -250,8 +284,9 @@ class UninusIrrigationControlConfigFlow(ConfigFlow, domain=DOMAIN):
             # The ordinary selector may echo an old string. Offer a separate,
             # initially blank field bound to the Registry row seen at render.
             self._replacement_selectors = {}
+            self._keep_selectors = self._quarantine_selectors(old)
             if self._replacement and old:
-                runtime = self._get_reconfigure_entry().runtime_data
+                runtime = self._recovery_owner
                 for role in ("valve", "motor"):
                     target = old.get(role)
                     proof = runtime._proofs.get(target)
@@ -270,6 +305,15 @@ class UninusIrrigationControlConfigFlow(ConfigFlow, domain=DOMAIN):
             try:
                 row = dict(user_input)
                 fresh = {}
+                kept = {}
+                for role, target in self._keep_selectors.items():
+                    if row.pop(f"keep_old_{role}", False):
+                        replacement = self._replacement_selectors.get(role)
+                        if (row.get(role) not in (None, "")
+                                or (replacement and row.get(replacement[2]) not in (None, ""))):
+                            raise ConfigurationChangeError("selection_changed")
+                        row[role] = target
+                        kept[role] = target
                 for role, (target, proof, field) in self._replacement_selectors.items():
                     value = row.pop(field, None)
                     if value is not None and value != "":
@@ -284,9 +328,9 @@ class UninusIrrigationControlConfigFlow(ConfigFlow, domain=DOMAIN):
                 # survives as a stale entity or a string that parse rejects.
                 if "motor" in row and not (isinstance(row["motor"], str) and row["motor"].strip()):
                     row["motor"] = None
-                matches = [(role not in self._replacement_selectors or role in fresh
-                            or value.strip() != self._replacement_selectors[role][0])
-                           and (role in fresh or self._selection_matches(value.strip()))
+                matches = [role in kept or role in fresh or (
+                                value.strip() != self._keep_selectors.get(role)
+                                and self._selection_matches(value.strip()))
                            for role in ("valve", "motor")
                            if isinstance(value := row.get(role), str) and value.strip()]
                 if not all(matches):
@@ -303,11 +347,16 @@ class UninusIrrigationControlConfigFlow(ConfigFlow, domain=DOMAIN):
                 candidate.insert(position - 1, row)
                 self._draft = parse_field_config(self._draft | {"zones": candidate}, legacy=True).as_dict()
                 for role in ("valve", "motor"):
+                    key = row["id"], role
+                    if role in kept:
+                        self._keep[key] = kept[role]
+                    else:
+                        self._keep.pop(key, None)
                     if role in fresh:
-                        self._fresh[(row["id"], role)] = fresh[role]
+                        self._fresh[key] = fresh[role]
                         self._selected[row[role]] = fresh[role]
                     elif old and row.get(role) != old.get(role):
-                        self._fresh.pop((row["id"], role), None)
+                        self._fresh.pop(key, None)
             except ZoneDefinitionError:
                 errors["base"] = "invalid_zone"
             except ConfigurationChangeError as err:
@@ -318,10 +367,11 @@ class UninusIrrigationControlConfigFlow(ConfigFlow, domain=DOMAIN):
         if defaults.get("motor") is None:
             defaults.pop("motor", None)
         defaults["position"] = index + 1 if old else maximum
+        self._keep_selectors.update(self._quarantine_selectors(old))
         switch = EntitySelector(EntitySelectorConfig(domain="switch"))
         schema = {
             vol.Required("name"): str,
-            (vol.Optional("valve") if "valve" in self._replacement_selectors else vol.Required("valve")): switch,
+            (vol.Optional("valve") if "valve" in self._keep_selectors else vol.Required("valve")): switch,
             vol.Optional("motor"): vol.Any(switch, str),
             vol.Required("interval"): _number(maximum=MAX_SECONDS),
             vol.Required("duration"): _number(maximum=MAX_SECONDS),
@@ -331,6 +381,8 @@ class UninusIrrigationControlConfigFlow(ConfigFlow, domain=DOMAIN):
             schema[vol.Optional("remove")] = bool
         for _, _, field in self._replacement_selectors.values():
             schema[vol.Optional(field)] = switch
+        for role in self._keep_selectors:
+            schema[vol.Optional(f"keep_old_{role}")] = bool
         suggestions = dict(user_input if user_input is not None else defaults)
         for role in ("valve", "motor"):
             suggestions.pop(f"replacement_{role}", None)
@@ -339,7 +391,7 @@ class UninusIrrigationControlConfigFlow(ConfigFlow, domain=DOMAIN):
             if isinstance(value, str) and not value.strip():
                 suggestions.pop(role)
             elif isinstance(value, str) and (not self._selection_matches(value.strip())
-                    or (role in self._replacement_selectors and value == self._replacement_selectors[role][0])):
+                    or value == self._keep_selectors.get(role)):
                 suggestions.pop(role)
         return self.async_show_form(step_id="zone", errors=errors, data_schema=(
             self.add_suggested_values_to_schema(vol.Schema(schema), suggestions)
@@ -349,7 +401,10 @@ class UninusIrrigationControlConfigFlow(ConfigFlow, domain=DOMAIN):
         zones = self._draft["zones"]
         if user_input is not None:
             if user_input.get("confirm"):
-                zones.pop(self._zone_index)
+                zone = zones.pop(self._zone_index)
+                for role in ("valve", "motor"):
+                    self._keep.pop((zone["id"], role), None)
+                    self._fresh.pop((zone["id"], role), None)
             return await self.async_step_zones()
         return self.async_show_form(step_id="remove_zone", data_schema=vol.Schema({
             vol.Required("confirm", default=False): bool,

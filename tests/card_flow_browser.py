@@ -197,8 +197,8 @@ class CardFlowTest(unittest.TestCase):
         self.assertEqual(page.evaluate('() => [f.calls.configs, f.calls.services]'), [[], []])
         field_name.fill('午後場域')
         expect(zone_name).to_have_value('雨後區域')
-        editor.get_by_role('button', name='儲存', exact=True).click()
-        expect(editor.get_by_role('button', name='儲存', exact=True)).to_be_disabled()
+        editor.get_by_role('button', name='套用場域設定', exact=True).click()
+        expect(editor.get_by_role('button', name='套用場域設定', exact=True)).to_be_disabled()
         saved = page.evaluate('() => f.calls.services')
         self.assertEqual(len(saved), 1)
         self.assertEqual(saved[0][:2], ['uninus_irrigation_control', 'sync_field'])
@@ -211,11 +211,11 @@ class CardFlowTest(unittest.TestCase):
         self.page.evaluate(FIXTURE)
         self.page.evaluate('''() => {
             f.snap.name = '第一場育苗區';
-            f.snap.shared_interval = 3600;
+            f.snap.shared_interval = f.snap.config_shared_interval = 3600;
             f.open({type: f.type, entry_id: 'second'});
         }''')
         editor = self.page.locator('uninus-irrigation-card-editor')
-        expect(editor.get_by_role('button', name='儲存', exact=True)).to_be_disabled()
+        expect(editor.get_by_role('button', name='套用場域設定', exact=True)).to_be_disabled()
         return editor
 
     def test_retired_websocket_read_does_not_restore_a_detached_card(self):

@@ -58,6 +58,27 @@ def load_runtime():
 
 
 runtime_module, zone_module = load_runtime()
+
+
+class ExistingSharedMotorPolicy(unittest.TestCase):
+    def test_unrelated_changes_and_shrink_are_allowed_but_expansion_is_not(self):
+        def config(members, *, unrelated=False, mode='independent'):
+            return zone_module.parse_field_config({
+                'field_id': 'f', 'name': 'Field', 'mode': mode,
+                'shared_interval': 5, 'shared_duration': 5,
+                'zones': [{'id': key, 'name': key, 'valve': f'switch.valve_{key}',
+                           'motor': 'switch.shared' if key in members else None,
+                           'interval': 5, 'duration': 5}
+                          for key in ('a', 'b', 'c', 'd')[:4 if unrelated else 3]],
+            }, legacy=True)
+
+        old = config({'a', 'b', 'c'})
+        zone_module.validate_roles(config({'a', 'b', 'c'}, unrelated=True), previous=old)
+        zone_module.validate_roles(config({'a', 'b'}, unrelated=True), previous=old)
+        with self.assertRaises(zone_module.ZoneDefinitionError):
+            zone_module.validate_roles(config({'a', 'b', 'c', 'd'}, unrelated=True), previous=old)
+        with self.assertRaises(zone_module.ZoneDefinitionError):
+            zone_module.validate_roles(old, previous=config({'a', 'b', 'c'}, mode='linked'))
 VALVE = 'switch.valve'
 MOTOR = 'switch.motor'
 OTHER_VALVE = 'switch.other_valve'

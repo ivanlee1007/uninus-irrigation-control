@@ -25,6 +25,7 @@ FIXTURE = '''() => {
   const snap = { name: '實際場域', mode: 'linked', phase: 'watering', enabled: true, remaining: 31,
     current_zone_id: 'z1', switch_entity_id: 'switch.master', shared_interval: 37, shared_duration: 81,
     zones: [{...zone, interval: 37, duration: 81}], config_revision: 'fixture-revision-1',
+    config_shared_interval: 37, config_shared_duration: 81,
     config_zones: [{id: zone.id, name: zone.name, valve: zone.valve, motor: zone.motor,
       interval: zone.interval, duration: zone.duration}] };
   const entries = [{ entry_id: 'first', name: '第一場域', loaded: false },{ entry_id: 'second', name: '第二場域', loaded: true }];
@@ -45,7 +46,9 @@ FIXTURE = '''() => {
       const data = args[2];
       if (data.config_revision !== snap.config_revision) throw { message: 'config_changed' };
       Object.assign(snap, { name: data.name, mode: data.mode, config_zones: structuredClone(data.zones),
-        shared_interval: data.shared_interval, shared_duration: data.shared_duration,
+        config_shared_interval: data.shared_interval ?? 0, config_shared_duration: data.shared_duration ?? 0,
+        shared_interval: data.mode === 'linked' ? data.shared_interval : null,
+        shared_duration: data.mode === 'linked' ? data.shared_duration : null,
         config_revision: 'fixture-revision-saved' });
     }
   } };
@@ -158,7 +161,8 @@ class CardSettingsBoundary(unittest.TestCase):
         name.fill('實際場域更名')
         self.assertEqual(page.evaluate('f.calls.services'), [])
         # Persist only via the explicit save button.
-        save = section.locator('button.primary')
+        save = section.get_by_role('button', name='套用場域設定', exact=True)
+        expect(editor).to_contain_text('影響所有使用此場域的卡片')
         expect(save).to_be_enabled(timeout=2500)
         save.click()
         page.wait_for_function('() => f.calls.services.length === 1', timeout=2500)
@@ -225,6 +229,83 @@ class CardSettingsBoundary(unittest.TestCase):
         # Still keeps the draft: the saved zones are unchanged.
         self.assertEqual(len(page.evaluate('f.calls.services')), 0)
 
+    def test_empty_linked_field_can_be_renamed_with_zero_shared_duration(self):
+        page = self.page
+        page.evaluate('''() => {
+          Object.assign(f.snap, { zones: [], config_zones: [], shared_interval: 0, shared_duration: 0,
+            config_shared_interval: 0, config_shared_duration: 0 });
+          f.editor = f.open(f.legacy);
+        }''')
+        section = page.locator('.zones-section')
+        name = section.get_by_role('textbox', name='場域名稱')
+        expect(name).to_have_value('實際場域')
+        name.fill('空白場域')
+        self.assertEqual(page.evaluate('f.calls.services'), [])
+        save = section.locator('button.primary')
+        save.click()
+        self.assertEqual(page.evaluate('f.calls.services.map(call => call[2])'), [{
+            'entry_id': 'second', 'config_revision': 'fixture-revision-1', 'name': '空白場域',
+            'mode': 'linked', 'zones': [], 'shared_interval': 0, 'shared_duration': 0,
+        }])
+        expect(save).to_be_disabled()
+
+    def test_cross_zone_valve_motor_alias_never_dispatches_save(self):
+        page = self.page
+        page.evaluate('() => { f.editor = f.open(f.legacy); }')
+        section = page.locator('.zones-section')
+        expect(section.locator('.zone-row')).to_have_count(1)
+        section.get_by_role('button', name='＋ 新增區域').click()
+        section.locator('.zone-row').nth(1).get_by_role('textbox', name='電磁閥').fill('switch.motor')
+        section.locator('button.primary').click()
+        self.assertEqual(page.evaluate('f.calls.services'), [])
+        expect(section.locator('.error')).to_contain_text('同時綁定為電磁閥與馬達')
+
+    def test_explicit_apply_preserves_shared_timing_across_all_modes(self):
+        page = self.page
+        page.evaluate('() => { f.editor = f.open(f.legacy); }')
+        section = page.locator('.zones-section')
+        mode = section.get_by_role('combobox', name='模式')
+        save = section.locator('button.primary')
+        name = section.get_by_role('textbox', name='場域名稱')
+        interval = section.get_by_role('spinbutton', name='共用間隔（秒）')
+        duration = section.get_by_role('spinbutton', name='共用持續（秒）')
+        expect(interval).to_have_value('37')
+        interval.fill('53')
+        duration.fill('105')
+        mode.select_option('linked_independent')
+        expect(duration).to_have_count(0)
+        self.assertEqual(page.evaluate('f.calls.services'), [])
+        save.click()
+        first = page.evaluate('f.calls.services[0][2]')
+        self.assertEqual((first.get('shared_interval'), first.get('shared_duration')), (53, 105))
+        self.assertEqual(first['config_revision'], 'fixture-revision-1')
+        expect(save).to_be_disabled()
+        mode.select_option('independent')
+        name.fill('獨立場域')
+        save.click()
+        expect(save).to_be_disabled()
+        page.evaluate('() => { f.editor.remove(); f.editor = f.open(f.legacy); }')
+        expect(mode).to_have_value('independent')
+        expect(name).to_have_value('獨立場域')
+        mode.select_option('linked')
+        expect(interval).to_have_value('53')
+        expect(duration).to_have_value('105')
+        self.assertEqual(page.evaluate('f.calls.services.length'), 2)
+        self.assertEqual(page.evaluate('f.calls.configs'), [])
+
+    def test_linked_shared_motor_is_not_grandfathered_when_switching_to_independent(self):
+        page = self.page
+        page.evaluate('''() => {
+          f.snap.config_zones.push({ ...f.snap.config_zones[0], id: 'z2', valve: 'switch.valve2' });
+          f.editor = f.open(f.legacy);
+        }''')
+        section = page.locator('.zones-section')
+        mode = section.get_by_role('combobox', name='模式')
+        mode.select_option('independent')
+        section.locator('button.primary').click()
+        self.assertEqual(page.evaluate('f.calls.services'), [])
+        expect(section.locator('.error')).to_contain_text('獨立區域不可共用馬達')
+
     def test_legacy_snapshot_can_render_dashboard_but_not_offer_unsafe_settings_save(self):
         page = self.page
         page.evaluate('''() => {
@@ -238,6 +319,51 @@ class CardSettingsBoundary(unittest.TestCase):
         expect(editor).to_contain_text('無法讀取場域設定快照')
         expect(editor.locator('.zones-section')).to_have_count(0)
         self.assertEqual(page.evaluate('f.calls.services'), [])
+
+    def test_older_peer_only_enables_editing_when_shared_timing_is_known(self):
+        page = self.page
+        page.evaluate('''() => {
+          delete f.snap.config_shared_interval;
+          delete f.snap.config_shared_duration;
+          f.editor = f.open(f.legacy);
+          f.card = f.mount(f.legacy);
+        }''')
+        section = page.locator('.zones-section')
+        expect(section.get_by_role('spinbutton', name='共用持續（秒）')).to_have_value('81')
+        page.evaluate('''() => {
+          Object.assign(f.snap, { mode: 'independent', shared_interval: null, shared_duration: null });
+          f.editor.remove();
+          f.editor = f.open(f.legacy);
+          f.card.hass = {...f.hass};
+        }''')
+        expect(page.locator('.hero-title')).to_have_text('實際場域')
+        expect(page.locator('uninus-irrigation-card-editor').get_by_role('status')).to_contain_text('無法讀取場域設定快照')
+        expect(section).to_have_count(0)
+        self.assertEqual(page.evaluate('f.calls.services'), [])
+
+    def test_quarantine_guidance_routes_admin_to_native_reconfigure_without_controls(self):
+        page = self.page
+        page.evaluate('''() => {
+          f.failure = 'recovery_required';
+          f.editor = f.open(f.legacy);
+          f.card = f.mount(f.legacy);
+        }''')
+        editor = page.locator('uninus-irrigation-card-editor')
+        card = page.locator('uninus-irrigation-card')
+        for surface in (editor.get_by_role('status'), card.locator('.placeholder')):
+            expect(surface).to_contain_text('場域已隔離')
+            expect(surface).to_contain_text('裝置與服務 → UNiNUS Irrigation Control → 重新設定')
+        expect(editor.locator('.zones-section')).to_have_count(0)
+        expect(card.locator('[data-switch-entity]')).to_have_count(0)
+        self.assertEqual(page.evaluate('f.calls.services'), [])
+        page.evaluate('''() => {
+          const member = { ...f.hass, user: { id: 'member', is_admin: false } };
+          f.card.hass = member;
+          f.editor.hass = member;
+        }''')
+        expect(card.locator('.placeholder')).to_contain_text('場域尚未載入')
+        expect(editor).not_to_contain_text('場域已隔離')
+        expect(editor.locator('.zones-section')).to_have_count(0)
 
     def test_unconfirmed_save_readback_does_not_erase_or_resend_draft(self):
         page = self.page

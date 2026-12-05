@@ -579,7 +579,9 @@ class NativePhase2(unittest.IsolatedAsyncioTestCase):
         runtime_module = sys.modules[f"custom_components.{DOMAIN}.field_runtime"]
         with patch.object(runtime_module, "MOTOR_OFF_TIMEOUT", 0.1):
             result = await flow.async_configure(draft["flow_id"], {"action": "save"})
-        self.assertEqual(result.get("reason"), "reload_failed", result)
+        self.assertEqual(result.get("step_id"), "save_quarantined_settings", result)
+        self.assertIn("switch.fixture_p", result["description_placeholders"]["unresolved"])
+        flow.async_abort(result["flow_id"])
         self.assertEqual(entry.state, ConfigEntryState.FAILED_UNLOAD)
         self.assertIs(entry.runtime_data, original)
         self.assertEqual(dict(entry.data), saved)

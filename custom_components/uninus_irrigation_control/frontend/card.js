@@ -226,10 +226,13 @@
     hass?.user?.id, hass?.user?.is_admin];
   const sameScope = (old, next) => old?.every((part, index) => part === next[index]);
 
-  function readFailure(error, fallback) {
+  function readFailure(error, fallback, admin = false) {
     switch (error?.code) {
       case "unauthorized": return "沒有權限讀取場域資料。";
       case "not_found": return "場域條目不存在，請在卡片設定中重新選擇。";
+      case "recovery_required": return admin
+        ? `場域已隔離。請前往「${NATIVE_SETTINGS} → 重新設定」，依指示完成復原。`
+        : "場域尚未載入。";
       case "not_loaded": return "場域尚未載入。";
       default: return fallback;
     }
@@ -349,7 +352,7 @@
         try {
           data = await hass.callWS({ type: `${DOMAIN}/get`, entry_id: config.entry_id });
         } catch (err) {
-          error = readFailure(err, "無法取得場域狀態，請確認連線後再試。");
+          error = readFailure(err, "無法取得場域狀態，請確認連線後再試。", hass.user?.is_admin);
         }
         if (this._readFlight !== flight || !this.isConnected || this.config !== config) return;
         const snap = Array.isArray(data?.zones) && typeof data.name === "string" &&
@@ -764,31 +767,36 @@
   const sanitize = (value) => String(value ?? "").trim();
 
   const validTiming = (value) => Number.isSafeInteger(value) && value >= 0;
+  // Older peers expose the configured values only when shared timing is active.
+  const configuredSharedTiming = (snap) => snap.mode === "linked" &&
+      !Object.hasOwn(snap, "config_shared_interval") && !Object.hasOwn(snap, "config_shared_duration")
+    ? [snap.shared_interval, snap.shared_duration]
+    : [snap.config_shared_interval, snap.config_shared_duration];
   const validConfigSnapshot = (snap) => snap && typeof snap.name === "string" &&
     ["independent", ...LINKED_MODES].includes(snap.mode) &&
-    (snap.mode !== "linked" || (validTiming(snap.shared_interval) && validTiming(snap.shared_duration))) &&
+    configuredSharedTiming(snap).every(validTiming) &&
     typeof snap.config_revision === "string" && snap.config_revision.length > 0 &&
     Array.isArray(snap.config_zones) && snap.config_zones.every((zone) => zone &&
       typeof zone.id === "string" && typeof zone.name === "string" && typeof zone.valve === "string" &&
       (zone.motor === null || typeof zone.motor === "string") &&
       validTiming(zone.interval) && validTiming(zone.duration));
 
-  const draftFromSnapshot = (snap) => ({
-    name: snap.name,
-    mode: snap.mode,
-    shared_interval: snap.mode === "linked" ? snap.shared_interval : 0,
-    shared_duration: snap.mode === "linked" ? snap.shared_duration : 0,
-    zones: snap.config_zones.map(({ id, name, valve, motor, interval, duration }) => ({
-      id, name, valve, motor, interval, duration,
-    })),
-  });
+  const draftFromSnapshot = (snap) => {
+    const [shared_interval, shared_duration] = configuredSharedTiming(snap);
+    return {
+      name: snap.name, mode: snap.mode, shared_interval, shared_duration,
+      zones: snap.config_zones.map(({ id, name, valve, motor, interval, duration }) => ({
+        id, name, valve, motor, interval, duration,
+      })),
+    };
+  };
 
   const wiringUnchanged = (snapshot, draft) => {
     const norm = (arr) => (arr ?? [])
       .map((zone) => [sanitize(zone?.id), sanitize(zone?.valve), zone?.motor ? sanitize(zone.motor) : null])
       .sort()
       .join("|");
-    return norm(snapshot?.config_zones) === norm(draft?.zones);
+    return snapshot?.mode === draft?.mode && norm(snapshot?.config_zones) === norm(draft?.zones);
   };
 
   const newZoneId = () => {
@@ -900,7 +908,7 @@
             this._draft = null;
             this._draftForEntry = null;
             this._draftRevision = null;
-            this._snapError = readFailure(err, "無法讀取場域設定快照。");
+            this._snapError = readFailure(err, "無法讀取場域設定快照。", hass.user?.is_admin);
           }
         }
       } catch (err) {
@@ -947,7 +955,7 @@
       const linked = draft.mode === "linked";
       const isLinked = LINKED_MODES.includes(draft.mode);
       if (linked) {
-        if (draft.shared_duration < 1) return "連動模式共用持續時間至少為 1 秒";
+        if (draft.zones.length && draft.shared_duration < 1) return "連動模式共用持續時間至少為 1 秒";
         if (draft.shared_interval < 0) return "共用間隔時間不可為負數";
       }
       const ids = new Set();
@@ -967,12 +975,14 @@
         valves.add(zone.valve);
         if (zone.motor) {
           if (!/^switch\.[a-z0-9_]+$/.test(zone.motor)) return `${label}：馬達格式錯誤 (${zone.motor})`;
-          if (zone.motor === zone.valve) return `${label}：電磁閥與馬達不可為同一輸出`;
           motors.set(zone.motor, (motors.get(zone.motor) ?? 0) + 1);
         }
         if (!linked && zone.duration < 1) return `${label}：持續時間至少為 1 秒`;
         if (zone.duration < 0) return `${label}：持續時間不可為負數`;
         if (zone.interval < 0) return `${label}：間隔時間不可為負數`;
+      }
+      for (const valve of valves) {
+        if (motors.has(valve)) return "同一輸出不可同時綁定為電磁閥與馬達";
       }
       if (!isLinked && !wiringLegacy) {
         for (const [motor, count] of motors) {
@@ -989,6 +999,8 @@
         config_revision: this._draftRevision,
         name: draft.name.trim(),
         mode: draft.mode,
+        shared_interval: Math.round(draft.shared_interval),
+        shared_duration: Math.round(draft.shared_duration),
         zones: draft.zones.map((zone) => ({
           id: zone.id.trim(),
           name: zone.name.trim(),
@@ -998,10 +1010,6 @@
           duration: Math.round(zone.duration),
         })),
       };
-      if (draft.mode === "linked") {
-        payload.shared_interval = Math.round(draft.shared_interval);
-        payload.shared_duration = Math.round(draft.shared_duration);
-      }
       return payload;
     }
 
@@ -1059,7 +1067,7 @@
       } catch (err) {
         if (this._draft !== draft) return;
         if (reset) {
-          this._saveError = readFailure(err, "無法重新讀取場域設定；草案尚未丟棄。");
+          this._saveError = readFailure(err, "無法重新讀取場域設定；草案尚未丟棄。", hass.user?.is_admin);
         } else if (err?.code === "config_changed" || err?.message === "config_changed") {
           this._needsReload = true;
           this._saveError = "場域設定已變更。草案尚未儲存；請先重設為已儲存，再重新編輯。";
@@ -1202,7 +1210,7 @@
       if (draft.mode === "linked") {
         const sharedWrap = el("div", "zone-grid");
         sharedWrap.append(this._numberField("共用間隔（秒）", draft.shared_interval, (v) => { draft.shared_interval = v; }, 0));
-        sharedWrap.append(this._numberField("共用持續（秒）", draft.shared_duration, (v) => { draft.shared_duration = v; }, 1));
+        sharedWrap.append(this._numberField("共用持續（秒）", draft.shared_duration, (v) => { draft.shared_duration = v; }));
         section.append(sharedWrap);
       }
       const zonesTitle = el("div", "helper", "區域（新增/編輯可為獨立模式儲存；連動模式共用計時由上方設定）");
@@ -1224,7 +1232,7 @@
       const actions = el("div", "actions");
       const reset = el("button", "", "重設為已儲存");
       reset.addEventListener("click", () => { if (section.isConnected) this._save(true); });
-      const save = el("button", "primary", this._saving ? "處理中…" : "儲存");
+      const save = el("button", "primary", this._saving ? "處理中…" : "套用場域設定");
       save.disabled = !this._dirty || this._needsReload || this._saving;
       this._saveBtn = save;
       save.addEventListener("click", () => { if (section.isConnected) this._save(); });
@@ -1250,7 +1258,7 @@
       const status = this._listError || (!this.entriesLoaded ? "正在讀取場域清單…"
         : choices.length ? "" : "尚無場域，請先在整合中建立。");
       const note = isAdmin
-        ? "此處可選擇卡片顯示的場域，並在下方編輯場域設定。編輯只在按下「儲存」時才會套用，並使用與整合「重新設定」相同的管理員路徑；預覽與即時刷新不會寫入。"
+        ? "卡片的儲存只保留所選場域。下方名稱、模式、區域和計時須按「套用場域設定」才會生效，並影響所有使用此場域的卡片。關閉或取消卡片編輯不會撤銷已套用的變更；復原請使用整合的「重新設定」。"
         : "此處僅選擇卡片顯示的場域。場域、模式、區域與計時由管理員於「設定 → 裝置與服務 → UNiNUS Irrigation Control」管理。";
       const manage = this._manageEnabled();
       this._manageRefs = [];

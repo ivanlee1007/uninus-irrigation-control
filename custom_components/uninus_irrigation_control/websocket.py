@@ -39,12 +39,23 @@ async def ws_get(hass: HomeAssistant, connection: websocket_api.ActiveConnection
         return
     runtime = _ready(entry)
     if runtime is None:
-        connection.send_error(msg["id"], "not_loaded", "場域尚未載入")
+        retained = getattr(entry, "runtime_data", None)
+        if (retained is not None and retained.recovery_quarantined and entry.disabled_by is None
+                and entry.state in (ConfigEntryState.LOADED, ConfigEntryState.FAILED_UNLOAD, ConfigEntryState.SETUP_ERROR)
+                and not (retained.replacement_staged or retained.replacement_write_fenced)):
+            connection.send_error(
+                msg["id"], "recovery_required",
+                "場域已隔離。請前往設定 → 裝置與服務 → UNiNUS Irrigation Control → 重新設定，依指示完成復原。",
+            )
+        else:
+            connection.send_error(msg["id"], "not_loaded", "場域尚未載入")
         return
-    # Runtime zones keep effective timers for dashboards. Editing must use
-    # configured zone values, which may differ in shared-timing mode.
+    # Dashboards use effective timers; editing uses configured values, including
+    # shared timings currently inactive in non-shared modes.
     connection.send_result(msg["id"], runtime.snapshot() | {
         "config_zones": [zone.as_dict() for zone in runtime.config.zones],
+        "config_shared_interval": runtime.config.shared_interval,
+        "config_shared_duration": runtime.config.shared_duration,
         "config_revision": _config_revision(entry),
     })
 

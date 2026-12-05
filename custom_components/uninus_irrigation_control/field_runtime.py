@@ -742,7 +742,7 @@ class FieldRuntime:
 
     def _check_bindings(self, zones: tuple[Zone, ...]) -> None:
         try:
-            validate_roles(self.config, legacy=True)
+            validate_roles(self.config, previous=self.config)
         except ZoneDefinitionError as err:
             raise HomeAssistantError(str(err)) from err
         if not self.config.is_linked:

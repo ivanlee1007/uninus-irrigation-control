@@ -131,19 +131,25 @@ def _parse_zone(raw: Any, index: int) -> Zone:
     )
 
 
-def validate_roles(config: FieldConfig, *, legacy: bool = False) -> None:
+def validate_roles(config: FieldConfig, *, previous: FieldConfig | None = None,
+                   replaced_outputs: frozenset[str] = frozenset()) -> None:
     valves: set[str] = set()
-    motors: set[str] = set()
+    motors: dict[str, set[str]] = {}
     for zone in config.zones:
         if zone.valve in valves:
             raise ZoneDefinitionError("電磁閥不可重複綁定")
         valves.add(zone.valve)
         if zone.motor:
-            if zone.motor in motors and not (config.is_linked or legacy):
-                raise ZoneDefinitionError("獨立區域不可新設共用馬達")
-            motors.add(zone.motor)
-    if valves & motors:
+            motors.setdefault(zone.motor, set()).add(zone.id)
+    if valves & motors.keys():
         raise ZoneDefinitionError("同一輸出不可同時綁定為電磁閥與馬達")
+    if not config.is_linked:
+        for motor, members in motors.items():
+            if len(members) < 2:
+                continue
+            if (motor in replaced_outputs or previous is None or previous.is_linked or not members <= {
+                    zone.id for zone in previous.zones if zone.motor == motor}):
+                raise ZoneDefinitionError("獨立區域不可新設或擴大共用馬達")
 
 
 def output_ids(zones: tuple[Zone, ...]) -> set[str]:

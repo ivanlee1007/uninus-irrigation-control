@@ -120,7 +120,10 @@ class NativeConfigPersistence(unittest.IsolatedAsyncioTestCase):
         ]})
         selected = {target: self.module._output_identity(self.hass, target)
                     for target in self.module.output_ids(config.zones)}
-        return entry, config, selected, {missing}, Path(checkpoint.path)
+        reviewed = self.module._isolated_replacement_data(self.hass, entry, baseline, config, selected, {})
+        self.assertEqual((reviewed[0], reviewed[1]), ({missing}, set()))
+        self.assertNotIn("unresolved_outputs", reviewed[2])
+        return entry, config, selected, reviewed, Path(checkpoint.path)
 
     async def test_staged_replacement_write_error_keeps_retired_owner_and_cold_mapping(self):
         commands = self.record_fixture_outputs()

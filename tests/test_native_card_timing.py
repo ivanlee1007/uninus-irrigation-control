@@ -4,10 +4,11 @@ import logging
 from itertools import count
 import unittest
 
-from homeassistant.auth.const import GROUP_ID_ADMIN
+from homeassistant.auth.const import GROUP_ID_ADMIN, GROUP_ID_USER
 from homeassistant.components import websocket_api
 from homeassistant.components.websocket_api.commands import handle_call_service
 from homeassistant.components.websocket_api.connection import ActiveConnection
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import Context
 from homeassistant.exceptions import HomeAssistantError
 
@@ -19,16 +20,10 @@ class NativeCardTiming(unittest.IsolatedAsyncioTestCase):
     seed = native.NativePhase2.seed
     record_fixture_outputs = native.NativePhase2.record_fixture_outputs
 
-    async def test_linked_rename_preserves_raw_timing_and_rejects_stale_draft(self):
-        websocket_api.async_register_command(self.hass, handle_call_service)
-        outputs = self.record_fixture_outputs()
-        entry = await self.seed()
-        await self.hass.auth.async_create_user("Owner", group_ids=[GROUP_ID_ADMIN])
-        admin = await self.hass.auth.async_create_user("Admin", group_ids=[GROUP_ID_ADMIN])
-        context = Context(user_id=admin.id)
+    def client(self, user):
         output = []
         ids = count(1)
-        connection = ActiveConnection(logging.getLogger(__name__), self.hass, output.append, admin, None, None)
+        connection = ActiveConnection(logging.getLogger(__name__), self.hass, output.append, user, None, None)
 
         async def request(message):
             output.clear()
@@ -36,6 +31,76 @@ class NativeCardTiming(unittest.IsolatedAsyncioTestCase):
             await self.hass.async_block_till_done()
             raw, = output
             return raw if isinstance(raw, dict) else json.loads(raw)
+
+        return request
+
+    async def test_quarantined_get_points_only_admin_to_native_reconfigure(self):
+        outputs = self.record_fixture_outputs()
+        private_output = "switch.fixture_p"
+        entry = await self.seed(unproven=(private_output,))
+        self.assertIs(entry.state, ConfigEntryState.LOADED)
+        self.assertTrue(entry.runtime_data.recovery_quarantined)
+        self.assertFalse(entry.runtime_data.ready)
+        await self.hass.auth.async_create_user("Owner", group_ids=[GROUP_ID_ADMIN])
+        admin = self.client(await self.hass.auth.async_create_user("Admin", group_ids=[GROUP_ID_ADMIN]))
+        member = self.client(await self.hass.auth.async_create_user("Member", group_ids=[GROUP_ID_USER]))
+        get = {"type": f"{native.DOMAIN}/get", "entry_id": entry.entry_id}
+        listing = {"type": f"{native.DOMAIN}/list"}
+        reply = await admin(get)
+        self.assertFalse(reply["success"], reply)
+        self.assertEqual(reply["error"]["code"], "recovery_required")
+        self.assertIn("重新設定", reply["error"]["message"])
+        self.assertNotIn(private_output, json.dumps(reply))
+        self.assertEqual((await admin(listing))["result"], [
+            {"entry_id": entry.entry_id, "name": entry.title, "loaded": False},
+        ])
+        for message in (get, listing):
+            denied = await member(message)
+            self.assertFalse(denied["success"], denied)
+            self.assertEqual(denied["error"]["code"], "unauthorized")
+            for private in (entry.entry_id, entry.title, private_output, "recovery_required"):
+                self.assertNotIn(private, json.dumps(denied))
+        self.assertEqual(outputs, [])
+
+    async def test_shared_timing_config_is_available_in_every_mode_and_round_trips_with_cas(self):
+        outputs = self.record_fixture_outputs()
+        entry = await self.seed()
+        await self.hass.auth.async_create_user("Owner", group_ids=[GROUP_ID_ADMIN])
+        admin = await self.hass.auth.async_create_user("Admin", group_ids=[GROUP_ID_ADMIN])
+        websocket_api.async_register_command(self.hass, handle_call_service)
+        request = self.client(admin)
+        get = {"type": f"{native.DOMAIN}/get", "entry_id": entry.entry_id}
+
+        for next_mode in ("linked", "linked_independent", "independent", "linked"):
+            before = (await request(get))["result"]
+            effective = (222, 22) if before["mode"] == "linked" else (None, None)
+            self.assertEqual((before.get("shared_interval"), before.get("shared_duration")), effective)
+            self.assertEqual((before.get("config_shared_interval"), before.get("config_shared_duration")), (222, 22))
+            call = {"type": "call_service", "domain": native.DOMAIN, "service": "sync_field", "service_data": {
+                "entry_id": entry.entry_id, "config_revision": before["config_revision"],
+                "name": "Retained timing", "mode": next_mode, "zones": before["config_zones"],
+                "shared_interval": before["config_shared_interval"], "shared_duration": before["config_shared_duration"],
+            }}
+            result = await request(call)
+            self.assertTrue(result["success"], result)
+            after = (await request(get))["result"]
+            self.assertEqual(after["mode"], next_mode)
+            self.assertEqual((after["config_shared_interval"], after["config_shared_duration"]), (222, 22))
+            self.assertNotEqual(after["config_revision"], before["config_revision"])
+            stale = await request(call)
+            self.assertFalse(stale["success"], stale)
+            self.assertEqual(stale["error"]["message"], "config_changed")
+        self.assertEqual((entry.data["shared_interval"], entry.data["shared_duration"]), (222, 22))
+        self.assertEqual(outputs, [])
+
+    async def test_linked_rename_preserves_raw_timing_and_rejects_stale_draft(self):
+        websocket_api.async_register_command(self.hass, handle_call_service)
+        outputs = self.record_fixture_outputs()
+        entry = await self.seed()
+        await self.hass.auth.async_create_user("Owner", group_ids=[GROUP_ID_ADMIN])
+        admin = await self.hass.auth.async_create_user("Admin", group_ids=[GROUP_ID_ADMIN])
+        context = Context(user_id=admin.id)
+        request = self.client(admin)
 
         async def get():
             reply = await request({"type": f"{native.DOMAIN}/get", "entry_id": entry.entry_id})

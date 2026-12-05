@@ -73,6 +73,8 @@
           "replacement_valve": "New valve reusing the old entity ID (select it here; leave Valve switch blank)",
           "replacement_motor": "New motor reusing the old entity ID (select it here; leave Motor switch blank)",
           "commission_valve": "Commission the current valve at the legacy entity ID (leave Valve switch blank)",
+          "keep_old_valve": "Keep the old valve binding quarantined (leave valve selectors blank)",
+          "keep_old_motor": "Keep the old motor binding quarantined (leave motor selectors blank)",
           "commission_motor": "Commission the current motor at the legacy entity ID (leave Motor switch blank)",
           "interval": "Interval (seconds)",
           "duration": "Duration (seconds)",
@@ -85,10 +87,15 @@
         "description": "Old outputs to retire: {outputs}. For name-only legacy mappings these are old addresses, not verified device identities. Verify on site that the old wiring has been physically isolated or removed and cannot actuate pumps or valves, even if a new output now uses the same entity ID. Home Assistant feedback is not proof of isolation. Still unresolved: {unresolved}. Confirmation does not operate equipment or restart Home Assistant.",
         "data": {"isolated": "I verified on site that every old output listed for retirement is physically isolated or removed"}
       },
+      "save_quarantined_settings": {
+        "title": "Save settings while recovery remains pending",
+        "description": "Still awaiting recovery: {unresolved}. This does not release their safety reservations or operate equipment. Confirm to save the settings for the next startup; irrigation remains blocked.",
+        "data": {"confirm": "Save settings and retain recovery requirements"}
+      },
       "settle_recovered_outputs": {
-        "title": "Keep recovered outputs without changing wiring",
-        "description": "Recovered outputs: {outputs}. Home Assistant verifies the original saved identities and their OFF feedback. This does not prove physical isolation or operate equipment. The field stays disabled in this process; restart Home Assistant manually only when safe.",
-        "data": {"settled": "Keep the original output mappings and save recovery for the next restart"}
+        "title": "Confirm recovery of the listed outputs",
+        "description": "Recovered outputs: {outputs}. Still awaiting recovery after this save: {unresolved}. Home Assistant rechecks the recovered outputs against their saved identities and OFF feedback. This does not prove physical isolation or operate equipment. The field stays disabled in this process; restart Home Assistant manually only when safe.",
+        "data": {"settled": "Keep these original bindings and accept their OFF feedback for recovery"}
       },
       "commission_legacy_outputs": {
         "title": "Confirm the new output bindings",
@@ -120,8 +127,8 @@
       "recovery_not_confirmed": "Recovery was not confirmed. No settings were saved.",
       "commissioning_not_confirmed": "The new output bindings were not confirmed. No settings were saved.",
       "unverified_legacy_binding": "An old output has no verified identity. Reopen Reconfigure and remove its binding, select a different switch, or use the separate commissioning field if offered. Confirm physical isolation of the old wiring on site; the current switch's OFF feedback does not prove it.",
-      "recovery_settled_restart": "Recovery was saved without changing the output mappings. The field remains disabled until you restart Home Assistant manually. Verify equipment states after restart; irrigation will not resume automatically.",
-      "replacement_not_safe": "Nothing saved. To keep the original mappings, leave the configuration unchanged and restore OFF feedback from all original saved output identities. Otherwise, replace or remove at least one failed output and retain unresolved bindings in their original zones and roles. Wait for irrigation, shutdown, and checkpoint writes to finish."
+      "recovery_settled_restart": "Recovery was saved for the confirmed outputs. The field remains disabled until you restart Home Assistant manually. Verify equipment states after restart; irrigation will not resume automatically.",
+      "replacement_not_safe": "Nothing saved. Review the bindings and current feedback again. Only an exact saved identity reporting OFF can be confirmed as recovered. Keep unresolved bindings in their original zones and roles, or separately confirm physical isolation before retiring them. Wait for shutdown and checkpoint writes to finish."
     },
     "error": {
       "selection_changed": "A selected output changed or was removed. Select another output or reopen the form to select the intended switch again.",

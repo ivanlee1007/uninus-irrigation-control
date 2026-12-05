@@ -69,6 +69,7 @@ class EntryRuntime(FieldRuntime):
     shutdown_confirmed = False
     replacement_staged = False
     recovery_settled = False
+    recovery_failed_outputs: frozenset[str] = frozenset()
     replacement_write_fenced = False
     recovery_quarantined = False
     disabled_switch_keys: frozenset[str] = frozenset()
@@ -354,11 +355,11 @@ def _registry_lease_keys(targets: set[str], proofs: Mapping) -> set[tuple[str, s
             and len(proof) == 4 and isinstance(proof[0], str)}
 
 
-def _check_other_fields(hass: HomeAssistant, entry_id: str, targets: set[str]) -> None:
+def _check_other_fields(hass: HomeAssistant, entry_id: str, targets: set[str], *, proofs: Mapping | None = None) -> None:
     data = hass.data[DOMAIN]
-    keys = targets | _registry_lease_keys(targets, {
-        target: _output_identity(hass, target, include_disabled=True) for target in targets
-    })
+    if proofs is None:
+        proofs = {target: _output_identity(hass, target, include_disabled=True) for target in targets}
+    keys = targets | _registry_lease_keys(targets, proofs)
     for target in keys:
         claim = data.get(OUTPUT_CLAIMS, {}).get(target)
         if claim is not None and claim[0].entry_id != entry_id:
@@ -415,11 +416,8 @@ async def async_apply_config(hass: HomeAssistant, entry: IrrigationEntry,
     except ZoneDefinitionError as err:
         raise ConfigurationChangeError("invalid_timing") from err
     previous = entry.runtime_data.config
-    unchanged_wiring = (previous.mode == config.mode
-                        and {(z.id, z.valve, z.motor) for z in previous.zones}
-                        == {(z.id, z.valve, z.motor) for z in config.zones})
     try:
-        validate_roles(config, legacy=unchanged_wiring)
+        validate_roles(config, previous=previous)
     except ZoneDefinitionError as err:
         raise ConfigurationChangeError(f"invalid_binding：{err}") from err
     targets = output_ids(config.zones)
@@ -538,8 +536,8 @@ def _legacy_commission_targets(runtime, config, isolated):
     return (targets - runtime._proofs.keys()) | (targets & isolated)
 
 
-def _isolated_replacement_data(hass, entry, baseline, config, selected, fresh, *, writing=False, settle=False,
-                               previously_failed=()):
+def _isolated_replacement_data(hass, entry, baseline, config, selected, fresh, *, writing=False, reviewed=None,
+                               keep=()):
     """Validate a restart-only repair without accepting isolation as an OFF report."""
     if (runtime := _replacement_owner(hass, entry, baseline, writing=writing)) is None:
         raise ConfigurationChangeError("config_changed")
@@ -548,39 +546,34 @@ def _isolated_replacement_data(hass, entry, baseline, config, selected, fresh, *
             or runtime._control_lock.locked() or runtime._store_lock.locked()
             or any(task is not None and not task.done() for task in workers)):
         raise ConfigurationChangeError("replacement_not_safe")
-    if settle:
-        if any(proof is None for proof in runtime._proofs.values()):
-            raise ConfigurationChangeError("unverified_legacy_binding")
-        # No wiring or settings edit and no physical-isolation attestation.
-        # Only the exact saved proof and its current OFF report can clear an
-        # unchanged quarantine. These same checks run again after Core writes.
-        obligations = _recovery_obligations(runtime)
-        if not obligations or config != runtime.config or fresh or any(
-                (proof := runtime._proofs[target]) is None or selected.get(target) != proof
-                or list(proof) != baseline.get("output_identities", {}).get(target)
-                or not runtime._reports(target, "off") for target in output_ids(config.zones)):
-            raise ConfigurationChangeError("replacement_not_safe")
-        data = dict(baseline)
-        data.pop("unresolved_outputs", None)
-        return set(runtime.unresolved_outputs) or obligations, data
-    # A confirmed isolated output reporting OFF again need not invalidate
-    # the exact requested retirement, but newly failed outputs still must.
-    failed = _failed_outputs(runtime) | set(previously_failed)
+    held = set().union(*runtime._owned.values())
+    failed = _failed_outputs(runtime) | runtime.recovery_failed_outputs
+    if reviewed is None:
+        # Recovery checks may cover a whole zone even if only one output
+        # actually failed. Unaffected siblings still have to prove OFF.
+        failed = (failed or _recovery_obligations(runtime)) | set(keep)
+        may_settle = failed - set(keep)
+    else:
+        isolated_reviewed, settled_reviewed, data_reviewed = reviewed
+        # Better feedback cannot expand or silently alter the reviewed action.
+        # New failures still enter validation and cannot change the plan.
+        failed |= isolated_reviewed | settled_reviewed | data_reviewed.get("unresolved_outputs", {}).keys()
+        may_settle = settled_reviewed
     old_targets = output_ids(runtime.config.zones)
     targets = output_ids(config.zones)
-    if (not failed or config.mode != runtime.config.mode
-            or any(not runtime._reports(target, "off") for target in old_targets - failed)):
+    if not failed or any(not runtime._reports(target, "off") for target in old_targets - failed):
         raise ConfigurationChangeError("replacement_not_safe")
 
     def positions(field, target):
         return {(zone.id, role) for zone in field.zones for role in ("valve", "motor")
                 if getattr(zone, role) == target}
 
-    # An unresolved output either remains exactly where it was under its old
-    # proof, or gets explicitly retired. Mixed old/new uses of a shared output
-    # (or moving an unresolved output to another zone) are not supported.
+    # Remaining uses keep the old proof and closure obligation. Removing only
+    # some uses is not retirement; adding uses or mixing two identities under
+    # one address would instead grant a new binding to unverified wiring.
     unresolved = {}
     isolated = set()
+    settled = set()
     for target in failed:
         proposed = positions(config, target)
         old_proof = runtime._proofs[target]
@@ -592,21 +585,31 @@ def _isolated_replacement_data(hass, entry, baseline, config, selected, fresh, *
                 (proof := fresh.get(position)) is not None and (old_proof is None or proof[0] != old_proof[0])
                 for position in proposed)):
             isolated.add(target)
-        elif (proposed == positions(runtime.config, target)
+        elif (proposed <= positions(runtime.config, target)
               and not any(position in fresh for position in proposed)
               and selected.get(target) == old_proof):
-            unresolved[target] = list(old_proof) if old_proof is not None else dict(_ADDRESS_ONLY)
+            if (target in may_settle and target not in held and old_proof is not None
+                    and list(old_proof) == baseline.get("output_identities", {}).get(target)
+                    and runtime._reports(target, "off")):
+                settled.add(target)
+            else:
+                unresolved[target] = list(old_proof) if old_proof is not None else dict(_ADDRESS_ONLY)
         else:
             raise ConfigurationChangeError("replacement_not_safe")
-    if not isolated:
+    if reviewed is not None and settled != settled_reviewed:
+        raise ConfigurationChangeError("replacement_not_safe")
+    if not isolated and not settled and (not unresolved or config == runtime.config):
+        if config == runtime.config and any(proof == _ADDRESS_ONLY for proof in unresolved.values()):
+            raise ConfigurationChangeError("unverified_legacy_binding")
         raise ConfigurationChangeError("replacement_not_safe")
 
     try:
-        validate_roles(config)
+        # Grandfathering belongs to retained bindings, not the address of a
+        # separately commissioned replacement under that same entity ID.
+        validate_roles(config, previous=runtime.config, replaced_outputs=frozenset(isolated & targets))
         validate_timing(config, config.zones)
-        _check_other_fields(hass, entry.entry_id, targets)
         proofs = {target: None if proof == _ADDRESS_ONLY else proof for target, proof in unresolved.items()}
-        retired_keys = runtime._lease_keys(failed)
+        retired_keys = runtime._lease_keys(failed - settled)
         for target in targets - unresolved.keys():
             identity = _check_output(hass, target)
             if target in isolated:
@@ -624,38 +627,44 @@ def _isolated_replacement_data(hass, entry, baseline, config, selected, fresh, *
                     or hass.states.get(target).state != "off"):
                 raise ConfigurationChangeError("replacement_not_safe")
             proofs[target] = list(identity)
+        # Carried addresses reserve their saved row, not the current occupant.
+        # Admitted outputs above supply their freshly checked Registry proof.
+        _check_other_fields(hass, entry.entry_id, targets, proofs=proofs)
     except (ZoneDefinitionError, ConfigurationChangeError) as err:
         raise ConfigurationChangeError("replacement_not_safe") from err
     data = baseline | config.as_dict() | {"output_identities": proofs}
+    # The checkpoint remains in its original format. Every old obligation
+    # is accounted for even if a different mode ignores its control keys:
+    # explicit isolation, exact OFF with no live ownership, an unaffected
+    # binding checked OFF above, or this mode-independent quarantine.
     if unresolved:
         data["unresolved_outputs"] = unresolved
     else:
         data.pop("unresolved_outputs", None)
-    return isolated, data
+    return isolated, settled, data
 
 
 async def async_stage_isolated_replacement(hass, entry, baseline, config, selected, expected, *,
-                                           fresh=None, expected_data=None, expected_runtime=None, settle=False,
+                                           fresh=None, expected_runtime=None,
                                            commissioned=()):
     fresh = fresh or {}
     async with entry.setup_lock:
         if expected_runtime is not None and getattr(entry, "runtime_data", None) is not expected_runtime:
             raise ConfigurationChangeError("config_changed")
-        missing, data = _isolated_replacement_data(hass, entry, baseline, config, selected, fresh, settle=settle)
-        if missing != expected or (expected_data is not None and data != expected_data):
+        isolated, settled, data = _isolated_replacement_data(hass, entry, baseline, config, selected, fresh,
+                                                            reviewed=expected)
+        if (isolated, settled, data) != expected:
             raise ConfigurationChangeError("config_changed")
         # Keep the retired runtime, its ownership, and its checkpoint intact.
         # Core will only instantiate the new mapping in a fresh process.
         runtime = entry.runtime_data
-        if set(commissioned) != _legacy_commission_targets(runtime, config, missing):
+        if set(commissioned) != _legacy_commission_targets(runtime, config, isolated):
             raise ConfigurationChangeError("commissioning_not_confirmed")
-        originally_failed = missing | data.get("unresolved_outputs", {}).keys()
 
         def verify(writing: bool) -> None:
             if (getattr(entry, "runtime_data", None) is not runtime
                     or _isolated_replacement_data(hass, entry, baseline, config, selected, fresh,
-                                                  writing=writing, settle=settle,
-                                                  previously_failed=originally_failed if writing else ()) != (missing, data)):
+                                                  writing=writing, reviewed=expected) != expected):
                 raise ConfigurationChangeError("config_changed")
 
         def begin() -> None:
@@ -663,7 +672,7 @@ async def async_stage_isolated_replacement(hass, entry, baseline, config, select
 
         def publish() -> None:
             runtime.replacement_staged = True
-            runtime.recovery_settled = settle
+            runtime.recovery_settled = bool(settled and not isolated)
             runtime.replacement_write_fenced = False
 
         try:
@@ -803,6 +812,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: IrrigationEntry) -> bool
             _LOGGER.info("Could not refresh the Lovelace card resource: %s", err)
         await runtime.resume_after_restart()
         if runtime.recovery_quarantined:
+            runtime.recovery_failed_outputs = frozenset(_failed_outputs(runtime))
             runtime._retired = True  # No command or checkpoint rewrite while claims are pending.
         if applying:
             runtime._verify_candidate()
@@ -831,6 +841,7 @@ async def _async_confirm_shutdown(runtime: EntryRuntime) -> bool:
     try:
         await runtime.shutdown()
     except Exception:
+        runtime.recovery_failed_outputs |= frozenset(_failed_outputs(runtime))
         _LOGGER.exception("Irrigation shutdown unconfirmed; retaining runtime")
         return False
     runtime.shutdown_confirmed = True
