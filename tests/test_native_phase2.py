@@ -1672,6 +1672,19 @@ class NativePhase2(unittest.IsolatedAsyncioTestCase):
         # The rejected save must leave the seeded options untouched.
         self.assertEqual(dict(entry.options), {"keep": "options"})
 
+    async def test_options_flow_save_omitted_service_defaults_empty(self):
+        entry = await self.seed()
+        flow = self.hass.config_entries.options
+        form = await flow.async_init(entry.entry_id, context={"source": "user"})
+        # The service key is omitted entirely: the schema default ("") must
+        # carry the save through validation instead of a 400 "expected str".
+        result = await flow.async_configure(form["flow_id"], {
+            "fault_notify_enabled": True,
+            "fault_notify_template": "T",
+        })
+        self.assertEqual(result["type"], "create_entry")
+        self.assertEqual(entry.options.get("fault_notify_service", ""), "")
+
     async def test_test_fault_notification_service_pipeline(self):
         entry = await self.seed()
         self.hass.config_entries.async_update_entry(entry, options={

@@ -73,7 +73,7 @@ class UninusIrrigationControlOptionsFlow(OptionsFlow):
             vol.Optional(FAULT_NOTIFY_ENABLED,
                          default=bool(options.get(FAULT_NOTIFY_ENABLED, False))): BooleanSelector(),
             vol.Optional(FAULT_NOTIFY_SERVICE,
-                         default=options.get(FAULT_NOTIFY_SERVICE)): str,
+                         default=options.get(FAULT_NOTIFY_SERVICE) or ""): str,
             vol.Optional(FAULT_NOTIFY_TEMPLATE,
                          default=options.get(FAULT_NOTIFY_TEMPLATE) or DEFAULT_FAULT_TEMPLATE):
                 TextSelector(TextSelectorConfig(multiline=True)),

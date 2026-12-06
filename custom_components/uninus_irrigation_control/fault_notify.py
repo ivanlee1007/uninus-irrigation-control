@@ -148,7 +148,7 @@ class FaultNotifier:
             "zone_name": zone_name,
             "fault_key": key,
             "fault_type": fault_type,
-            "entities": list(entities),
+            "entities": list(dict.fromkeys(entities)),  # order-preserving dedup (shared motors)
             "reason": reason or "灌溉故障",
             "timestamp": datetime.now().astimezone().isoformat(timespec="seconds"),
             "mode": str(getattr(self._config, "mode", "") or ""),

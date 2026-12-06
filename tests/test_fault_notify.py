@@ -224,6 +224,15 @@ class FaultNotifierTests(FaultNotifyCase):
         notifier.schedule("z1", "valve_unconfirmed", reason="a")
         self.assertEqual(len(hass.bus.events), 4)
 
+    async def test_entities_deduplicated_in_payload(self):
+        notifier, hass = self.notifier()
+        # A shared motor legitimately appears once per zone; the payload must
+        # not repeat it.
+        notifier.schedule("__field__", "boot_recovery",
+                          entities=[VALVE, MOTOR, VALVE, MOTOR], reason="x")
+        payload = hass.bus.events[0][1]
+        self.assertEqual(payload["entities"], [VALVE, MOTOR])
+
     async def test_options_mapping_proxy_is_read(self):
         from types import MappingProxyType
         hass, entry = self.make_hass()
