@@ -105,6 +105,28 @@ class CardFlowTest(unittest.TestCase):
         knob.click()
         self.assertEqual(page.evaluate("()=>fixture.calls.filter(c=>c[0]==='switch').at(-1)"), ['switch','turn_on',{'entity_id':'switch.field'}])
 
+    def test_sprout_icon_replaces_active_number_only_while_watering(self):
+        page = self.page
+        badge = page.locator('.linked-step.active .sprout-badge')
+        expect(badge).to_have_count(1)
+        expect(badge.locator('.sb-sprout')).to_have_text('🌱')
+        expect(badge.locator('.sb-drop')).to_have_count(1)
+        expect(badge.locator('.sb-splash')).to_have_count(1)
+        # Reduced motion (this page's default) keeps the icon static.
+        self.assertEqual(page.evaluate(
+            "()=>getComputedStyle(document.querySelector('.sprout-badge .sb-drop')).animationName"), 'none')
+        page.emulate_media(reduced_motion='no-preference')
+        self.assertNotEqual(page.evaluate(
+            "()=>getComputedStyle(document.querySelector('.sprout-badge .sb-drop')).animationName"), 'none')
+        page.emulate_media(reduced_motion='reduce')
+        # Non-watering active phases keep the plain sequence number.
+        page.evaluate("()=>{fixture.snap.phase='valve_opening';refresh()}")
+        expect(badge).to_have_count(0)
+        expect(page.locator('.linked-step.active .num')).to_have_text('02')
+        # Watering resumes the icon.
+        page.evaluate("()=>{fixture.snap.phase='watering';refresh()}")
+        expect(badge).to_have_count(1)
+
     def test_independent_keeps_zone_switches_timing_and_palette(self):
         page = self.page
         page.evaluate("""()=>{fixture.cfg={...fixture.cfg,mode:'independent'};fixture.snap={...fixture.snap,mode:'independent',zones:fixture.snap.zones.map((z,i)=>({...z,enabled:i===1,phase:i===1?'watering':'idle',remaining:i===1?47:0,switch_entity_id:`switch.zone_${i}`}))};fixture.c.setConfig(fixture.cfg);refresh()}""")

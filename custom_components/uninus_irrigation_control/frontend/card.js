@@ -12,6 +12,10 @@
 
   const STYLES = `
     @keyframes uninus-irrigation-bob { 50% { transform:translateY(-5px); } }
+    @keyframes uninus-irrigation-sprout-halo { 0% { box-shadow:0 0 0 0 rgba(102,187,106,.6); } 70% { box-shadow:0 0 0 12px rgba(102,187,106,0); } 100% { box-shadow:0 0 0 0 rgba(102,187,106,0); } }
+    @keyframes uninus-irrigation-sprout-fall { 0% { opacity:0; transform:translateY(0) rotate(45deg) scale(.4); } 12% { opacity:1; transform:translateY(4px) rotate(45deg) scale(1); } 55% { opacity:1; transform:translateY(24px) rotate(45deg) scale(.95); } 64% { opacity:0; transform:translateY(28px) rotate(45deg) scale(.6); } 100% { opacity:0; transform:translateY(28px) rotate(45deg) scale(.6); } }
+    @keyframes uninus-irrigation-sprout-splash { 0%,52% { opacity:0; transform:scale(.3); } 62% { opacity:.95; transform:scale(.9); } 80%,100% { opacity:0; transform:scale(1.5); } }
+    @keyframes uninus-irrigation-sprout-sway { 0%,52% { transform:rotate(0) scale(1); } 62% { transform:rotate(-11deg) scale(1.12); } 72% { transform:rotate(9deg) scale(1.06); } 84% { transform:rotate(-4deg) scale(1.02); } 94%,100% { transform:rotate(0) scale(1); } }
     uninus-irrigation-card { display:block;
     .card { font-family: "PingFang TC","Microsoft JhengHei","Segoe UI",sans-serif; background:#ffffff; border-radius:26px; overflow:hidden; box-shadow:0 10px 34px rgba(11,58,92,.14), 0 2px 8px rgba(11,58,92,.08); color:#14283a; }
     .hero { background:linear-gradient(135deg,#0288d1 0%,#00acc1 55%,#26a69a 100%); color:#fff; padding:20px 22px; position:relative; overflow:hidden; }
@@ -132,6 +136,11 @@
     .retry-stop:disabled { opacity:.55; cursor:not-allowed; }
     .retry-stop:focus-visible { outline:2px solid #e0f3ff; outline-offset:2px; }
     .note { color:#516a7d; padding-top:0; }
+    .sprout-badge { width:40px; height:40px; border-radius:13px; position:relative; flex:none; display:flex; align-items:center; justify-content:center; background:linear-gradient(135deg,#e8f5e9,#c8e6c9); border:1px solid #a5d6a7; box-shadow:0 3px 10px rgba(76,175,80,.3); margin-right:3px; }
+    .sprout-badge .sb-halo { position:absolute; inset:-3px; border-radius:15px; pointer-events:none; animation:uninus-irrigation-sprout-halo 2.2s ease-out infinite; }
+    .sprout-badge .sb-sprout { font-size:21px; line-height:1; transform-origin:50% 88%; animation:uninus-irrigation-sprout-sway 2.2s ease-in-out infinite; }
+    .sprout-badge .sb-drop { position:absolute; left:50%; top:-7px; width:7px; height:7px; margin-left:-3.5px; background:#29b6f6; border-radius:0 50% 50% 50%; transform:rotate(45deg); opacity:0; box-shadow:0 0 4px rgba(41,182,246,.6); animation:uninus-irrigation-sprout-fall 2.2s cubic-bezier(.5,0,.9,.4) infinite; }
+    .sprout-badge .sb-splash { position:absolute; left:50%; top:21px; width:18px; height:6px; margin-left:-9px; border:2px solid rgba(41,182,246,.75); border-radius:50%; opacity:0; animation:uninus-irrigation-sprout-splash 2.2s ease-out infinite; }
     @container irrigation-card (max-width:445px) {
       .linked-steps,.zones { grid-template-columns:minmax(0,1fr); }
       .linked-steps { padding-inline-start:9px; border-inline-start:2px solid #e5eef5; }
@@ -146,7 +155,7 @@
       .master-timer .t { font-size:35px; }
       .master-bar .dip { grid-column:2; grid-row:1 / span 2; }
     }
-    @media(prefers-reduced-motion:reduce) { .zone.is-watering .z-ico { animation:none; } .dip .knob { transition:none; } }
+    @media(prefers-reduced-motion:reduce) { .zone.is-watering .z-ico { animation:none; } .dip .knob { transition:none; } .sprout-badge .sb-halo, .sprout-badge .sb-sprout, .sprout-badge .sb-drop, .sprout-badge .sb-splash { animation:none; } }
     }
   `;
 
@@ -422,6 +431,12 @@
         if (text !== undefined) node.textContent = text;
         return node;
       };
+      const sproutBadge = () => {
+        const badge = el("span", "sprout-badge");
+        badge.setAttribute("aria-hidden", "true");
+        badge.append(el("i", "sb-halo"), el("span", "sb-sprout", "🌱"), el("i", "sb-drop"), el("i", "sb-splash"));
+        return badge;
+      };
       const setting = (label, value) => {
         const node = el("div", "m");
         node.append(el("div", "k", label), el("div", "v", value));
@@ -605,7 +620,10 @@
             step.setAttribute("role", "listitem");
             if (status === "active") step.setAttribute("aria-current", "step");
             const id = el("div", "step-id");
-            const num = el("span", "num", status === "done" ? "✓" : String(i + 1).padStart(2, "0"));
+            // While watering, the active step's sequence number becomes the animated
+            // sprout-drinking icon (pure CSS; rendered only for the watering phase).
+            const num = status === "active" && phase === "watering" ? sproutBadge()
+              : el("span", "num", status === "done" ? "✓" : String(i + 1).padStart(2, "0"));
             num.setAttribute("aria-hidden", "true");
             const n = el("div", "n", zone.name);
             const label = status === "done" ? "已完成" : status === "failed" ? "未完成"
