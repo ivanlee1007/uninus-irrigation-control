@@ -59,6 +59,13 @@ def _edit_action(zone_id):
     return zone_id
 
 
+def _zone_option_label(zone):
+    """One-line overview for a zone dropdown item: name | valve | duration."""
+    valve = str(zone.get("valve") or "")
+    slug = valve.rsplit(".", 1)[-1] or valve
+    return f"{zone.get('name') or '（未命名）'}｜{slug}｜{zone.get('duration', 0)}s"
+
+
 class UninusIrrigationControlOptionsFlow(OptionsFlow):
     """Entry options: fault notification service call.
 
@@ -67,13 +74,33 @@ class UninusIrrigationControlOptionsFlow(OptionsFlow):
     reads ``entry.options`` when a fault occurs, so changes apply immediately.
     """
 
+    def _service_options(self):
+        """Every registered service except this integration's own domain.
+
+        The dropdown offers the full searchable list; ``custom_value`` keeps
+        manual entry possible for services registered after the form rendered.
+        """
+        services = self.hass.services.async_services()
+        return sorted(
+            f"{domain}.{name}"
+            for domain, names in services.items()
+            if domain != DOMAIN
+            for name in names
+        )
+
     def _schema(self):
         options = dict(self.config_entry.options or {})
         return vol.Schema({
             vol.Optional(FAULT_NOTIFY_ENABLED,
                          default=bool(options.get(FAULT_NOTIFY_ENABLED, False))): BooleanSelector(),
             vol.Optional(FAULT_NOTIFY_SERVICE,
-                         default=options.get(FAULT_NOTIFY_SERVICE) or ""): str,
+                         default=options.get(FAULT_NOTIFY_SERVICE) or ""): SelectSelector(
+                SelectSelectorConfig(
+                    options=self._service_options(),
+                    mode=SelectSelectorMode.DROPDOWN,
+                    custom_value=True,
+                )
+            ),
             vol.Optional(FAULT_NOTIFY_TEMPLATE,
                          default=options.get(FAULT_NOTIFY_TEMPLATE) or DEFAULT_FAULT_TEMPLATE):
                 TextSelector(TextSelectorConfig(multiline=True)),
@@ -285,9 +312,13 @@ class UninusIrrigationControlConfigFlow(ConfigFlow, domain=DOMAIN):
             self._zone_index = (None if action == "add" else
                                 next(i for i, zone in enumerate(zones) if _edit_action(zone["id"]) == action))
             return await self.async_step_zone()
-        options = [{"value": "save", "label": "save"}, {"value": "add", "label": "add"}]
-        options.extend({"value": _edit_action(z["id"]), "label": f"{i}. {z['name']}"}
+        # "套用設定" goes last: applying reloads the entry and stops a running
+        # irrigation, so it must never be the first dropdown item. Zone items
+        # carry a one-line overview so the dropdown doubles as a summary list.
+        options = [{"value": "add", "label": "add"}]
+        options.extend({"value": _edit_action(z["id"]), "label": f"{i}. {_zone_option_label(z)}"}
                        for i, z in enumerate(zones, 1))
+        options.append({"value": "save", "label": "save"})
         return self.async_show_form(step_id="zones", data_schema=vol.Schema({
             vol.Required("action"): _choice(options, translation_key="zone_action"),
         }))

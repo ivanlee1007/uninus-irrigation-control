@@ -486,6 +486,31 @@ class NativePhase2(unittest.IsolatedAsyncioTestCase):
         self.assertRegex(data.pop("config_activation"), r"^[0-9a-f]{32}$")
         self.assertEqual(entry.runtime_data.config.as_dict(), data)
 
+    async def test_zones_dropdown_puts_apply_last_and_summarizes_zones(self):
+        entry = await self.seed()
+        flows = self.hass.config_entries.flow
+        form = await flows.async_init(DOMAIN, context={"source": "reconfigure", "entry_id": entry.entry_id})
+        form = await flows.async_configure(form["flow_id"], {
+            "name": "Legacy", "mode": "independent", "shared_interval": 222, "shared_duration": 22,
+        })
+        self.assertEqual(form["step_id"], "zones", form)
+        schema = form["data_schema"].schema
+        marker = next(key for key in schema
+                      if getattr(key, "key", None) == "action" or key == "action")
+        selector = schema[marker]
+        self.assertEqual(selector.config.get("translation_key"), "zone_action")
+        options = selector.config["options"]
+        # "套用設定" must never be the first item: applying reloads the entry
+        # and stops a running irrigation, so it gets deliberate friction.
+        self.assertEqual([option["value"] for option in options],
+                         ["add", "old-b", "old-a", "save"])
+        # Zone items double as a summary list: name | valve | duration.
+        self.assertIn("West", options[1]["label"])
+        self.assertIn("fixture_w", options[1]["label"])
+        self.assertIn("12s", options[1]["label"])
+        self.assertIn("East", options[2]["label"])
+        self.assertIn("23s", options[2]["label"])
+
     async def test_new_draft_add_remove_and_switch_mode(self):
         flows = self.hass.config_entries.flow
         draft = await flows.async_init(DOMAIN, context={"source": "user"})
@@ -1684,6 +1709,23 @@ class NativePhase2(unittest.IsolatedAsyncioTestCase):
         })
         self.assertEqual(result["type"], "create_entry")
         self.assertEqual(entry.options.get("fault_notify_service", ""), "")
+
+    async def test_options_service_selector_excludes_own_domain(self):
+        entry = await self.seed()
+        flow = self.hass.config_entries.options
+        form = await flow.async_init(entry.entry_id, context={"source": "user"})
+        schema = form["data_schema"].schema
+        marker = next(key for key in schema
+                      if getattr(key, "key", None) == "fault_notify_service" or key == "fault_notify_service")
+        selector = schema[marker]
+        self.assertEqual(selector.selector_type, "select")
+        # Manual entry stays possible for services registered after render.
+        self.assertTrue(selector.config["custom_value"])
+        options = selector.config["options"]
+        self.assertEqual(options, sorted(options))
+        # The own-domain exclusion is what keeps a notification from
+        # commanding irrigation around the fail-safe latch.
+        self.assertFalse([option for option in options if option.startswith(DOMAIN + ".")])
 
     async def test_test_fault_notification_service_pipeline(self):
         entry = await self.seed()

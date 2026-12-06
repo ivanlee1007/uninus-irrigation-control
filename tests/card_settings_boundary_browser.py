@@ -247,6 +247,42 @@ class CardSettingsBoundary(unittest.TestCase):
         # Still keeps the draft: the saved zones are unchanged.
         self.assertEqual(len(page.evaluate('f.calls.services')), 0)
 
+    def test_zone_reorder_buttons_move_rows_and_persist_order_on_save(self):
+        page = self.page
+        page.evaluate('''() => {
+          Object.assign(f.snap, { zones: [], config_zones: [
+            { id: 'za', name: 'Alpha', valve: 'switch.valve', motor: null, interval: 10, duration: 20 },
+            { id: 'zb', name: 'Beta', valve: 'switch.zone', motor: null, interval: 30, duration: 40 }] });
+          f.editor = f.open({ type: f.type, entry_id: "second" });
+        }''')
+        section = page.locator('.zones-section')
+        expect(section.locator('.zone-row')).to_have_count(2, timeout=2500)
+        rows = section.locator('.zone-row')
+        titles = section.locator('.zone-row .zone-head strong')
+        expect(titles.nth(0)).to_contain_text('Alpha')
+        expect(rows.nth(0).get_by_role('button', name='上移')).to_be_disabled()
+        expect(rows.nth(1).get_by_role('button', name='下移')).to_be_disabled()
+        rows.nth(1).get_by_role('button', name='上移').click()
+        expect(titles.nth(0)).to_contain_text('Beta')
+        expect(titles.nth(1)).to_contain_text('Alpha')
+        # Reordering alone never writes; only the explicit save does.
+        self.assertEqual(page.evaluate('f.calls.services'), [])
+        section.locator('button.primary').click()
+        payload = page.evaluate('f.calls.services.map(call => call[2])')[0]
+        self.assertEqual([z['id'] for z in payload['zones']], ['zb', 'za'])
+
+    def test_duration_fields_show_human_readable_conversion(self):
+        page = self.page
+        page.evaluate('() => { f.editor = f.open({ type: f.type, entry_id: "second" }); }')
+        section = page.locator('.zones-section')
+        # Fixture draft: zone duration 72s; linked mode renders the shared
+        # fields with shared duration 81s.
+        expect(section.locator('.helper', has_text='1 分 12 秒')).to_have_count(1, timeout=2500)
+        expect(section.locator('.helper', has_text='1 分 21 秒')).to_have_count(1)
+        duration = section.locator('.zone-row').nth(0).locator('input[aria-label="持續（秒）"]')
+        duration.fill('3600')
+        expect(section.locator('.helper', has_text='1 小時')).to_have_count(1)
+
     def test_empty_linked_field_can_be_renamed_with_zero_shared_duration(self):
         page = self.page
         page.evaluate('''() => {

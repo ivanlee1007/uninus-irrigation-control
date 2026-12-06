@@ -167,7 +167,9 @@
     .zones-list { display:flex; flex-direction:column; gap:10px; }
     .zone-row { border:1px solid #dbe4ec; border-radius:12px; padding:10px; background:#fafcfe; display:flex; flex-direction:column; gap:8px; }
     .zone-row .zone-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }
-    .zone-row .zone-head strong { font-size:13px; color:#14283a; }
+    .zone-row .zone-head strong { font-size:13px; color:#14283a; flex:1; min-width:0; }
+    .zone-tools { display:flex; gap:6px; align-items:center; flex:0 0 auto; }
+    .zone-tools button { padding:6px 10px; min-height:34px; }
     .zone-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px 10px; }
     .zone-grid .field:first-child, .zone-grid .field:nth-child(2), .zone-grid .field:nth-child(3) { grid-column:1 / -1; }
     .empty { padding:16px 10px; text-align:center; color:#7a8d9e; font-size:13px; border:1px dashed #dbe4ec; border-radius:12px; }
@@ -1149,6 +1151,21 @@
       return field;
     }
 
+    // Human-readable conversion of a seconds value ("1 小時 30 分"). Purely a
+    // display aid; the stored value stays in seconds.
+    _fmtDuration(seconds) {
+      const s = Math.max(0, Math.round(Number(seconds) || 0));
+      if (s < 60) return `${s} 秒`;
+      if (s < 3600) {
+        const m = Math.floor(s / 60);
+        const r = s % 60;
+        return r ? `${m} 分 ${r} 秒` : `${m} 分`;
+      }
+      const h = Math.floor(s / 3600);
+      const m = Math.floor((s % 3600) / 60);
+      return m ? `${h} 小時 ${m} 分` : `${h} 小時`;
+    }
+
     _numberField(label, value, onChange, min = 0) {
       const field = this._field(label);
       const input = el("input");
@@ -1157,12 +1174,17 @@
       input.step = "1";
       input.setAttribute("aria-label", label);
       input.value = String(value ?? 0);
+      // Every _numberField in this editor is a duration in seconds.
+      const hint = el("div", "helper", "");
+      const update = () => { hint.textContent = `＝ ${this._fmtDuration(input.value)}`; };
       input.addEventListener("input", () => {
         const parsed = Number(input.value);
         onChange(Number.isFinite(parsed) ? Math.max(min, Math.round(parsed)) : min);
+        update();
         this._markDirty();
       });
-      field.append(input);
+      update();
+      field.append(input, hint);
       return field;
     }
 
@@ -1205,11 +1227,30 @@
       return field;
     }
 
+    _moveZone(from, to) {
+      const zones = this._draft.zones;
+      if (from === to || to < 0 || to >= zones.length) return;
+      const [zone] = zones.splice(from, 1);
+      zones.splice(to, 0, zone);
+      this._markDirty();
+      this._saveError = "";
+      this._render();
+    }
+
     _renderZone(zone, index) {
       const row = el("div", "zone-row");
       row.dataset.zoneId = zone.id;
       const head = el("div", "zone-head");
       head.append(el("strong", "", `區域 ${index + 1}：${zone.name || "（未命名）"}`));
+      const tools = el("div", "zone-tools");
+      const up = el("button", "", "↑");
+      up.setAttribute("aria-label", "上移");
+      up.disabled = index === 0;
+      up.addEventListener("click", () => this._moveZone(index, index - 1));
+      const down = el("button", "", "↓");
+      down.setAttribute("aria-label", "下移");
+      down.disabled = index === this._draft.zones.length - 1;
+      down.addEventListener("click", () => this._moveZone(index, index + 1));
       const remove = el("button", "danger", "移除");
       remove.addEventListener("click", () => {
         this._draft.zones.splice(index, 1);
@@ -1217,7 +1258,8 @@
         this._saveError = "";
         this._render();
       });
-      head.append(remove);
+      tools.append(up, down, remove);
+      head.append(tools);
       row.append(head);
       const nameSpec = this._schemaField("name", "zone_fields");
       const valveSpec = this._schemaField("valve", "zone_fields");

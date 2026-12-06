@@ -158,7 +158,7 @@
         },
         "data_description": {
           "fault_notify_enabled": "停用時仍會發送故障事件，但不呼叫服務。",
-          "fault_notify_service": "輸入要呼叫的服務 ID，格式為 domain.service，例如 notify.notify 或 automation.trigger。不可使用本整合自身的服務，避免故障通知回控灌溉而繞過安全鎖存。",
+          "fault_notify_service": "從下拉清單選擇要呼叫的服務（可直接輸入篩選），格式為 domain.service，例如 notify.notify 或 automation.trigger。清單已排除本整合自身的服務，避免故障通知回控灌溉而繞過安全鎖存；仍支援手動輸入其他服務。",
           "fault_notify_template": "Jinja2 模板。可用變數：field_name、field_id、entry_id、entry_title、zone_id、zone_name、fault_type、entities（清單）、reason、timestamp、mode、message（預格式化摘要）。渲染失敗時自動改用 message。"
         }
       }

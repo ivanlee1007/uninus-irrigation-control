@@ -158,7 +158,7 @@
         },
         "data_description": {
           "fault_notify_enabled": "When disabled, fault events still fire but no service is called.",
-          "fault_notify_service": "Enter the service ID to call as domain.service, e.g. notify.notify or automation.trigger. This integration's own services cannot be used, so a notification can never command irrigation around the fail-safe latch.",
+          "fault_notify_service": "Pick the service to call from the dropdown (type to filter), as domain.service, e.g. notify.notify or automation.trigger. This integration's own services are excluded from the list, so a notification can never command irrigation around the fail-safe latch; other services can still be typed manually.",
           "fault_notify_template": "Jinja2 template. Variables: field_name, field_id, entry_id, entry_title, zone_id, zone_name, fault_type, entities (list), reason, timestamp, mode, message (pre-formatted summary). Falls back to message when rendering fails."
         }
       }
