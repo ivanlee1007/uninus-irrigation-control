@@ -66,6 +66,41 @@ def _zone_option_label(zone):
     return f"{zone.get('name') or '（未命名）'}｜{slug}｜{zone.get('duration', 0)}s"
 
 
+def _form_errors(err, *, zone: bool) -> dict:
+    """Map a ZoneDefinitionError to field-level form errors when the failing
+    field is unambiguous; otherwise keep the generic base error. Field-specific
+    errors render next to the offending control (the HA-core pattern) instead
+    of one catch-all message. Only _parse_zone-level failures reach these
+    forms; role/timing rules run at apply time and surface as aborts."""
+    msg = str(err)
+    errors: dict[str, str] = {}
+    if zone:
+        if "缺少名稱" in msg:
+            errors["name"] = "zone_name_missing"
+        elif "Invalid zone position" in msg:
+            errors["position"] = "invalid_position"
+        elif "電磁閥" in msg:
+            errors["valve"] = "valve_required" if "未設定實體" in msg else "valve_invalid"
+        elif "馬達" in msg:
+            errors["motor"] = "motor_invalid"
+        elif "間隔時間" in msg:
+            errors["interval"] = "interval_invalid"
+        elif "持續時間" in msg:
+            errors["duration"] = "duration_invalid"
+    else:
+        if "缺少場域名稱" in msg:
+            errors["name"] = "field_name_missing"
+        elif "模式錯誤" in msg:
+            errors["mode"] = "mode_invalid"
+        elif "共用間隔" in msg:
+            errors["shared_interval"] = "shared_interval_invalid"
+        elif "共用持續" in msg:
+            errors["shared_duration"] = "shared_duration_invalid"
+    if not errors:
+        errors["base"] = "invalid_zone" if zone else "invalid_field"
+    return errors
+
+
 class UninusIrrigationControlOptionsFlow(OptionsFlow):
     """Entry options: fault notification service call.
 
@@ -175,8 +210,8 @@ class UninusIrrigationControlConfigFlow(ConfigFlow, domain=DOMAIN):
             try:
                 _whole_numbers(user_input, "shared_interval", "shared_duration")
                 clean = parse_field_config(self._draft | user_input, legacy=True).as_dict()
-            except ZoneDefinitionError:
-                errors["base"] = "invalid_field"
+            except ZoneDefinitionError as err:
+                errors = _form_errors(err, zone=False)
             else:
                 self._draft = clean
                 return await self.async_step_zones()
@@ -425,8 +460,8 @@ class UninusIrrigationControlConfigFlow(ConfigFlow, domain=DOMAIN):
                         self._selected[row[role]] = fresh[role]
                     elif old and row.get(role) != old.get(role):
                         self._fresh.pop(key, None)
-            except ZoneDefinitionError:
-                errors["base"] = "invalid_zone"
+            except ZoneDefinitionError as err:
+                errors = _form_errors(err, zone=True)
             except ConfigurationChangeError as err:
                 errors["base"] = str(err)
             else:

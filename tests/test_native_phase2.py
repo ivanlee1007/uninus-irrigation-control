@@ -511,6 +511,29 @@ class NativePhase2(unittest.IsolatedAsyncioTestCase):
         self.assertIn("East", options[2]["label"])
         self.assertIn("23s", options[2]["label"])
 
+    async def test_form_errors_point_at_the_offending_field(self):
+        entry = await self.seed()
+        flows = self.hass.config_entries.flow
+        form = await flows.async_init(DOMAIN, context={"source": "reconfigure", "entry_id": entry.entry_id})
+        # Reconfigure step: field-level errors replace the catch-all base.
+        bad = await flows.async_configure(form["flow_id"], {
+            "name": "", "mode": "independent", "shared_interval": 222, "shared_duration": 22})
+        self.assertEqual(bad["errors"], {"name": "field_name_missing"})
+        # Zone step: each failure names its field. The valve field is a bare
+        # EntitySelector, so malformed/empty valve values are rejected by the
+        # flow manager before this step ever sees them; reachable field errors
+        # here are the name and (via the vol.Any str fallback) the motor.
+        form = await flows.async_configure(form["flow_id"], {
+            "name": "Legacy", "mode": "independent", "shared_interval": 222, "shared_duration": 22})
+        self.assertEqual(form["step_id"], "zones", form)
+        form = await flows.async_configure(form["flow_id"], {"action": "add"})
+        self.assertEqual(form["step_id"], "zone", form)
+        base = {"name": "X", "valve": "switch.fixture_new", "interval": 10, "duration": 5, "position": 1}
+        bad = await flows.async_configure(form["flow_id"], base | {"name": ""})
+        self.assertEqual(bad["errors"], {"name": "zone_name_missing"})
+        bad = await flows.async_configure(form["flow_id"], base | {"motor": "banana"})
+        self.assertEqual(bad["errors"], {"motor": "motor_invalid"})
+
     async def test_new_draft_add_remove_and_switch_mode(self):
         flows = self.hass.config_entries.flow
         draft = await flows.async_init(DOMAIN, context={"source": "user"})

@@ -51,7 +51,7 @@
     "step": {
       "user": {
         "title": "Add a field",
-        "description": "Name this field. After adding it, open Reconfigure from the entry menu to set up zones and equipment.",
+        "description": "Name this field. After adding it, set up zones, equipment, and irrigation order in the card editor or via Reconfigure from the entry menu.",
         "data": {
           "name": "Field name"
         }
@@ -64,6 +64,10 @@
           "mode": "Mode",
           "shared_interval": "Shared interval (seconds)",
           "shared_duration": "Shared duration (seconds)"
+        },
+        "data_description": {
+          "shared_interval": "Only used by the linked (shared timing) mode; other modes can keep the default.",
+          "shared_duration": "Only used by the linked (shared timing) mode; other modes can keep the default."
         }
       },
       "zones": {
@@ -128,7 +132,7 @@
       "entry_not_loaded": "The field is not loaded. Recover the entry before reconfiguring it.",
       "reconfigure_failed_unload": "Field unload failed. Settings cannot be applied; existing equipment mappings are unchanged. Verify the pump and valves are safe on site and restore device feedback, then run this integration's Retry safety shutdown action. Only after it succeeds, restart Home Assistant and reconfigure the field.",
       "reload_failed": "Configuration not applied. Former equipment mappings were kept. If shutdown failed, fix feedback and run Retry safety shutdown before restarting Home Assistant. Otherwise, reload the original field.",
-      "reconfigure_successful": "Configuration applied.",
+      "reconfigure_successful": "Configuration applied. Use the card editor for day-to-day edits; fault notification lives in the entry's Configure dialog.",
       "replacement_saved_restart": "New mappings saved, but not active. Keep old outputs isolated and restart Home Assistant manually. Verify the new mappings and equipment states after restart; irrigation will not resume automatically.",
       "config_persistence_uncertain": "The saved configuration could not be verified. Keep equipment safe on site. Do not restart Home Assistant or assume a new mapping is active until the saved configuration is independently verified.",
       "partial_replacement_saved_restart": "Partial replacement saved. Keep retired equipment isolated and do not remove this integration entry. Remaining faults may still be energized; arrange on-site recovery. Restart Home Assistant manually only when safe, then return to Reconfigure to finish recovery. This field cannot irrigate while any old output remains unresolved.",
@@ -143,6 +147,17 @@
       "selection_changed": "A selected output changed or was removed. Select another output or reopen the form to select the intended switch again.",
       "invalid_field": "Check the field name and mode, and enter whole seconds.",
       "invalid_zone": "Check the name, switch entities, whole seconds, and position.",
+      "zone_name_missing": "Enter a zone name",
+      "valve_required": "Select the valve switch",
+      "valve_invalid": "The valve must be a valid switch entity (switch.xxx)",
+      "motor_invalid": "The motor must be a valid switch entity (switch.xxx)",
+      "interval_invalid": "Interval must be a whole number of seconds within range",
+      "duration_invalid": "Duration must be a whole number of seconds within range",
+      "invalid_position": "Position must be between 1 and the current zone count",
+      "field_name_missing": "Enter a field name",
+      "mode_invalid": "Invalid mode; choose one of the available modes",
+      "shared_interval_invalid": "Shared interval must be a whole number of seconds within range",
+      "shared_duration_invalid": "Shared duration must be a whole number of seconds within range",
       "own_domain_service": "The notification service cannot be one of this integration's own services (a notification must not command irrigation around the fail-safe latch). Pick another service, or use the event channel from an automation."
     }
   },

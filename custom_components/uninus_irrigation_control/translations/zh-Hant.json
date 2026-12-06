@@ -51,7 +51,7 @@
     "step": {
       "user": {
         "title": "新增場域",
-        "description": "輸入場域名稱。新增後，開啟條目選單中的「重新設定」來設定區域及設備。",
+        "description": "輸入場域名稱。新增後，可在卡片編輯器或條目選單的「重新設定」設定區域、設備與澆灌順序。",
         "data": {
           "name": "場域名稱"
         }
@@ -64,6 +64,10 @@
           "mode": "模式",
           "shared_interval": "共用間隔（秒）",
           "shared_duration": "共用持續時間（秒）"
+        },
+        "data_description": {
+          "shared_interval": "僅「連動（共用計時）」模式使用；其他模式可保留預設值。",
+          "shared_duration": "僅「連動（共用計時）」模式使用；其他模式可保留預設值。"
         }
       },
       "zones": {
@@ -128,7 +132,7 @@
       "entry_not_loaded": "場域尚未載入。請先處理條目狀態，再重新設定。",
       "reconfigure_failed_unload": "場域卸載失敗，無法套用設定，原設備對應已保留。請先在現場確認泵閥安全並恢復設備狀態回報，再執行此整合的「重試安全停止」。只有安全停止成功後，才能重新啟動 Home Assistant，再重新設定場域。",
       "reload_failed": "未套用設定，原設備對應已保留。若停止失敗，請排除設備問題並使用「重試安全停止」，確認停止後再重新啟動 Home Assistant；否則請重新載入原場域。",
-      "reconfigure_successful": "設定已套用。",
+      "reconfigure_successful": "設定已套用。日常編輯請用卡片編輯器；故障通知在條目「設定」。",
       "replacement_saved_restart": "新對應已儲存，尚未啟用。請保持舊輸出隔離並手動重新啟動 Home Assistant。重啟後確認新對應與泵閥狀態；灌溉不會自動恢復。",
       "config_persistence_uncertain": "無法驗證已儲存的設定。請在現場確保設備安全。在獨立確認已儲存的設定前，請勿重新啟動 Home Assistant，也不要假定新對應已啟用。",
       "partial_replacement_saved_restart": "已儲存部分更換。請保持已移除的舊設備實體隔離，並且不要刪除此整合條目。未排除故障的設備可能仍在通電，請安排現場處理。確認安全後再手動重新啟動 Home Assistant，並回到「重新設定」完成處理。在所有舊輸出問題解決前，此場域無法啟動灌溉。",
@@ -143,6 +147,17 @@
       "selection_changed": "已選取的輸出已變更或移除。請選擇其他輸出，或重新開啟表單並確認要選取的開關。",
       "invalid_field": "請檢查場域名稱、模式，並以整數秒輸入時間。",
       "invalid_zone": "請檢查名稱、開關實體、整數秒與區域順序。",
+      "zone_name_missing": "請輸入區域名稱",
+      "valve_required": "請選取電磁閥開關",
+      "valve_invalid": "電磁閥必須是有效的 switch 實體（switch.xxx）",
+      "motor_invalid": "馬達必須是有效的 switch 實體（switch.xxx）",
+      "interval_invalid": "間隔必須是範圍內的整數秒",
+      "duration_invalid": "持續時間必須是範圍內的整數秒",
+      "invalid_position": "區域順序須介於 1 與目前區域數之間",
+      "field_name_missing": "請輸入場域名稱",
+      "mode_invalid": "模式錯誤，請選擇有效模式",
+      "shared_interval_invalid": "共用間隔必須是範圍內的整數秒",
+      "shared_duration_invalid": "共用持續時間必須是範圍內的整數秒",
       "own_domain_service": "通知服務不可為本整合自身的服務（避免故障通知回控灌溉而繞過安全鎖存）。請改選其他服務，或改用事件通道由 automation 處理。"
     }
   },
