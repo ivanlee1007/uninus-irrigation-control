@@ -93,6 +93,9 @@
           "duration": "持續時間（秒）",
           "position": "區域順序（由 1 起算）",
           "remove": "移除此區域"
+        },
+        "data_description": {
+          "position": "一般請用卡片編輯器的 ↑↓ 排序；此欄位供原生流程指定插入位置。"
         }
       },
       "replace_isolated_outputs": {

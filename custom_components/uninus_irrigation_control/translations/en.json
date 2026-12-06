@@ -93,6 +93,9 @@
           "duration": "Duration (seconds)",
           "position": "Position (starting at 1)",
           "remove": "Remove this zone"
+        },
+        "data_description": {
+          "position": "Normally reorder in the card editor with the up/down buttons; this field places the zone at a specific position within the native flow."
         }
       },
       "replace_isolated_outputs": {

@@ -283,6 +283,23 @@ class CardSettingsBoundary(unittest.TestCase):
         duration.fill('3600')
         expect(section.locator('.helper', has_text='1 小時')).to_have_count(1)
 
+    def test_admin_editor_can_send_test_fault_notification(self):
+        page = self.page
+        page.evaluate('() => { f.editor = f.open({ type: f.type, entry_id: "second" }); }')
+        section = page.locator('.zones-section')
+        btn = section.get_by_role('button', name='發送測試通知')
+        expect(btn).to_be_visible(timeout=2500)
+        btn.click()
+        calls = page.evaluate('f.calls.services.map(call => [call[0], call[1], call[2]])')
+        self.assertIn(['uninus_irrigation_control', 'test_fault_notification', {'entry_id': 'second'}], calls)
+        expect(section).to_contain_text('已發送測試通知', timeout=2500)
+        # Service failures surface their message inside the editor.
+        page.evaluate('''() => { f.hass.callService = async (...args) => {
+            if (args[1] === 'test_fault_notification') throw { message: '故障通知未啟用' };
+            f.calls.services.push(args); }; }''')
+        btn.click()
+        expect(section).to_contain_text('發送失敗：故障通知未啟用', timeout=2500)
+
     def test_empty_linked_field_can_be_renamed_with_zero_shared_duration(self):
         page = self.page
         page.evaluate('''() => {

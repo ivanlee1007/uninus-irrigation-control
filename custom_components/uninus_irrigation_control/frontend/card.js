@@ -1334,6 +1334,26 @@
       save.addEventListener("click", () => { if (section.isConnected) this._save(); });
       actions.append(reset, save);
       section.append(actions);
+      const testRow = el("div", "field");
+      const testBtn = el("button", "", "發送測試通知");
+      const testMsg = el("div", "helper", "");
+      testBtn.addEventListener("click", async () => {
+        if (testBtn.disabled) return;
+        testBtn.disabled = true;
+        testMsg.textContent = "發送中…";
+        try {
+          await this._hass.callService(DOMAIN, "test_fault_notification", { entry_id: this.config.entry_id });
+          testMsg.textContent = "已發送測試通知——請查看通知與故障事件";
+        } catch (err) {
+          testMsg.textContent = `發送失敗：${err?.message || String(err)}`;
+        } finally {
+          testBtn.disabled = false;
+        }
+      });
+      testRow.append(testBtn,
+        el("div", "helper", "測試通知使用條目已儲存的故障通知設定（選項），而非目前草案。"),
+        testMsg);
+      section.append(testRow);
       if (this._saveError) {
         section.append(el("div", "error", this._saveError));
       }
