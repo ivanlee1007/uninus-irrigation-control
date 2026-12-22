@@ -1453,7 +1453,6 @@
       type: "uninus-irrigation-card",
       name: "UNiNUS Irrigation",
       description: "獨立/連動/連動-獨立計時模式的場域灑水控制：即時狀態、倒數、閥門/馬達徽章，可選擇要顯示的場域。",
-      preview: false,
     });
   }
 })();
